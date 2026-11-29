@@ -504,21 +504,21 @@ function refundCalendar() {
     '<p class="growth-note">含前月支付、本月完成退款的订单。按完成日归集，样本区间前的订单未纳入。</p>');
 }
 function anomalies(s) {
-  const months=currentMonths();
-  const monthly=months.map(m=>select([m]));
-  const changes=refundComparisons();
-  const rows=changes.map(c=>[
-    c.m,!c.available||c.delta==null?'数据不足':c.delta>=.015?'业务风险告警':c.m.endsWith('-07')||c.m.endsWith('-12')?'节后波动待复核':'常规波动',
-    fmt(c.b.paid),fmt(c.b.refunds),pct(c.b.refundRate),refundPp(c.delta),refundSigned(c.volume),refundSigned(c.risk),
-    `<button type="button" class="linkbtn" data-refund-month="${c.m}">查看诊断</button> · <button type="button" class="linkbtn" data-signal="${c.m}">带证据记录行动</button>`
-  ]);
-  const drops=monthly.slice(1).map((b,i)=>({a:monthly[i],b,m:months[i+1],delta:ratio(b.gmv-monthly[i].gmv,monthly[i].gmv)})).filter(x=>x.delta<-.1).sort((a,b)=>a.delta-b.delta);
-  const diagnostic=drops.length?panel('成交额下跌怎么拆？',drops.map(({m,a,b,delta},i)=>
-    `<details class="matrix-detail"${i===0?' open':''}><summary>${m} · GMV 环比 ${biDelta(delta,pct(delta))} · ${m.endsWith('-07')||m.endsWith('-12')?'周期性波动待复核':'风险告警待排查'}</summary>
-    <p>现状：成交额从 ${money(a.gmv)} 变为 ${money(b.gmv)}。环比下跌超过 10% 进入核查。若转化拖累，优先排查库存、运费、商品评价与支付通道。</p>${waterfall(a,b)}${anomalySlices(a,b,'gmv')}</details>`).join('')):'';
-  return refundWorkspace(changes)+diagnostic+
-    panel('每月退款变化',table(['月份','核查标签','支付订单','退款订单','退款率','较上月','订单量影响（笔）','退款率影响（笔）','下一步'],rows)+
-    '<p class="growth-note">退款率环比上升至少 1.50 个百分点列为风险告警；活动后月份标为节后波动待复核。按支付月归集；大促预设按所选同日段比较，异常标签是排查线索。</p>')+afterSales(s)+refundCalendar()+shippingCohort();
+  const monthly=refundComparisons('month'),yearly=refundComparisons('year');
+  const changes=state.diagnosticBasis==='year'?yearly:monthly;
+  const c=changes.find(x=>x.m===state.refundMonth)||changes.at(-1);
+  if(!c)return panel('经营异常诊断','当前日期范围没有数据。');
+  const rows=monthly.map((m,i)=>{
+    const y=yearly[i];
+    const gm=x=>x.available?ratio(x.b.gmv-x.a.gmv,x.a.gmv):null;
+    const clues=[gm(m)!=null&&gm(m)<-.1?'GMV 环比跌幅超 10%':'',m.delta>=.015?'退款率环比升 ≥1.50 个百分点':''].filter(Boolean);
+    return [m.m,money(m.b.gmv),pct(gm(m)),pct(gm(y)),pct(m.b.refundRate),refundPp(m.delta),refundPp(y.delta),
+      clues.join('；')||'未触发演示阈值',`<button class="linkbtn" data-refund-month="${m.m}">查看诊断</button>`];
+  });
+  return diagnosticOverview(monthly,yearly)+gmvDiagnosis(c,monthly,yearly)+refundWorkspace(changes,true)+
+    panel('月份信号清单 · 环比与同比并看',table(['月份','支付 GMV','GMV 环比','GMV 同比','退款率','退款率环比（百分点）','退款率同比（百分点）','排查线索','下一步'],rows)+
+      '<p class="growth-note">环比 GMV 下跌超过 10%、退款率上升至少 1.50 个百分点为既有演示排查阈值，不是已确认的业务故障。同比作为背景核验，不套用新的告警阈值。— 表示基线缺失或分母为 0。</p>')+
+    panel('售后明细核验 · 按统计日期区分',`<div class="diagnostic-evidence"><p>先完成上述变化诊断，再按需要展开订单队列与售后事件明细；三张表的时间基准不同，不能把数量直接相加。</p><details><summary>支付订单队列 · 核对退款类型与品类结构</summary><p class="growth-note">按当前支付日期筛选，包含这批订单后续的退款成功状态。</p>${afterSales(s)}</details><details><summary>退款完成月份 · 核对本月实际完成的退款事件</summary><p class="growth-note">按退款完成日归集，可能包含前月支付订单；用于核查事件时点，不用来计算上面的支付队列退款率。</p>${refundCalendar()}</details><details><summary>发货月份队列 · 核对退货退款比例</summary><p class="growth-note">按发货日归集，分母为已发货订单，与全部支付订单退款率不同。</p>${shippingCohort()}</details></div>`);
 }
 function touchAttribution(pair) {
   const periods=pair.map(touchAttributionTotals);
@@ -613,6 +613,7 @@ function activate(target) {
       ['scene','car','cat'].forEach((id,i)=>{$(id).value=record.scope[i];});
       state.campaign=null;
       state.refundMonth=record.month;
+      state.diagnosticBasis=record.refundContext?.comparisonBasis||'month';
       history.pushState(null,'',moduleHash(state.tab));
       $('end').dispatchEvent(new Event('change'));
       if(record.refundContext?.scopePeriod) {state.campaign=record.refundContext.scopePeriod;update();}
@@ -634,6 +635,7 @@ function activate(target) {
   else if(d.season) {state.season=d.season;state.point=0;}
   else if(d.metric) state.metric=d.metric;
   else if(d.point!==undefined) state.point=Number(d.point);
+  else if(d.diagnosticBasis) {state.diagnosticBasis=d.diagnosticBasis;}
   else if(d.refundMonth) {state.refundMonth=d.refundMonth;state.tab=4;}
   else if(d.signal) {
     const handoff=refundHandoff(d.signal,d.refundFacet,d.refundIndex);
@@ -684,6 +686,7 @@ function activate(target) {
   }
   update();
   if(d.tab!==undefined)focusModule();
+  if(d.diagnosticBasis)document.querySelector(`[data-diagnostic-basis="${d.diagnosticBasis}"]`)?.focus({preventScroll:true});
   if(d.refundMonth)$('refund-month')?.scrollIntoView({block:'start',behavior:'smooth'});
   if(d.goodsTab)document.querySelector('.analysis-view-options [aria-pressed="true"]').focus({preventScroll:true});
   if(d.experimentAction!==undefined) $('record-action').focus();

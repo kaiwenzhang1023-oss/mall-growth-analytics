@@ -646,3 +646,42 @@ main > .notice { margin-bottom:14px; }
   .refund-table th:first-child { position:sticky; left:0; z-index:1; background:#fff; box-shadow:1px 0 #e1e9f1; }
   .refund-table thead th:first-child { background:#f1f5f9; }
 }
+
+/* 02：覆盖旧 first-child 横排规则，两条互斥路径采用相同三层布局。 */
+.funnel-steps .purchase-branches > div,
+.funnel-steps .purchase-branches > div:first-child {
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+  gap:8px; min-width:0; text-align:center;
+}
+.funnel-steps .purchase-branches > div > strong { display:block; white-space:nowrap; }
+.funnel-steps .purchase-branches > div > span { display:block; }
+.funnel-steps .purchase-branches .funnel-rates { width:100%; gap:6px 10px; padding:0; }
+
+/* 05：先确认月份和双基准，再读当前月份结论；详细证据按需展开。 */
+.diagnostic-overview .growth-switch { margin:0; display:flex; flex-wrap:wrap; gap:8px; }
+.diagnostic-overview [aria-pressed="true"] { background:#e1ecf5; border-color:#7598b8; color:#244c70; }
+.diagnostic-signals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:16px; }
+.diagnostic-signals section { padding:14px; border:1px solid #dce7f1; border-radius:8px; background:#f8fbfe; }
+.diagnostic-signals h3 { font-size:14px; margin:0 0 9px; }
+.diagnostic-signals strong { font-size:21px; color:#233f5c; font-variant-numeric:tabular-nums; }
+.diagnostic-signals p { font-size:13px; color:#4f657e; margin:9px 0 0; line-height:1.8; }
+.diagnostic-reading { padding:10px 13px; border-left:3px solid #315d8a; background:#f2f7fb; font-size:14px; line-height:1.7; }
+.diagnostic-gmv { font-size:14px; line-height:1.75; }
+.diagnostic-gmv .waterfall { margin:18px 0; }
+.diagnostic-gmv .growth-tables { max-height:none; }
+.diagnostic-gmv .tbl { width:100%; min-width:480px; table-layout:fixed; }
+.diagnostic-gmv .tbl th,.diagnostic-gmv .tbl td { min-width:0; max-width:none; }
+.diagnostic-gmv .tbl th:first-child { width:25%; }
+.diagnostic-gmv-slices .growth-tables { margin-top:12px; }
+.diagnostic-gmv-slices .tbl td:not(:first-child) { text-align:right; }
+.diagnostic-gmv-slices .tbl td { white-space:normal; }
+.diagnostic-facet,.diagnostic-evidence > details { margin:10px 0; padding:11px 13px; border:1px solid #dfe8f0; border-radius:8px; background:#fbfdff; }
+.diagnostic-facet > summary,.diagnostic-evidence > details > summary { font-size:14px; font-weight:650; color:#315574; cursor:pointer; }
+.diagnostic-evidence > details > .panel { margin-top:12px; box-shadow:none; }
+@media(max-width:760px) {
+  .diagnostic-signals { grid-template-columns:1fr; }
+  .diagnostic-overview .refund-toolbar { align-items:flex-start; }
+  .diagnostic-overview .growth-switch { width:100%; }
+  .diagnostic-overview .btn { flex:1; }
+  .diagnostic-gmv .bar-row { grid-template-columns:4.5em minmax(0,1fr) 8em; gap:6px; font-size:12px; }
+}
