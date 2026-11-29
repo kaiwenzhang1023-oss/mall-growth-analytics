@@ -70,6 +70,6 @@ context.synthetic=[['u','2024-01-01',2,0,0,0,100000,0,0,0,0,[0,1,2]],['v','2024-
 run(`data.set('test',{orders:synthetic,unpaid:[]})`);context.period={months:['test']};const q=run('touchAttributionTotals(period)');assert.equal(q.unassignedLinear,300);assert.equal(q.unassignedLast,200);assert.equal(q.missingPaths,2);assert.equal(q.shared[0],33334+68);assert.equal(q.shared.reduce((n,x)=>n+x,0)+q.unassignedLinear,q.total);
 run("data.delete('test')");
 values.start.value='2023-01';values.end.value='2024-09';
-const evidence=run("refundHandoff('2024-09','category',1)");assert.equal(evidence.refundContext.category,'骑行服');assert.match(evidence.evidence,/支付订单/);assert.match(evidence.evidence,/退款率影响/);assert.match(evidence.evidence,/诊断结论/);
+const evidence=run("refundHandoff('2024-09','category',1)");assert.equal(evidence.refundContext.category,'骑行服');assert.match(evidence.evidence,/支付订单/);assert.match(evidence.evidence,/退款率影响/);assert.match(evidence.evidence,/分类诊断结论：退款成功订单 减少 5 笔/);assert.match(evidence.evidence,/以下三维度结论基于当前整体筛选/);
 for(const season of ['warm','cold','full']){context.season=season;run('state.season=season');const html=run('touchAttribution(seasonPair(true))');assert.match(html,/末次触点归因 GMV/);assert.match(html,/线性归因 GMV/);assert.match(html,/金额一致/);assert.doesNotMatch(html,/金额不一致，暂停解读/);}
 console.log(`PASS ${comparisons} filtered month comparisons; ${paths} per-order attribution conservation checks; zero denominators, dates, category evidence, repeated/missing paths and seasonal renders.`);

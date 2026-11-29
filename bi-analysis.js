@@ -332,13 +332,14 @@ function refundDiagnosis(c) {
     '暂无两期各至少 30 笔且退款率上升的分类；先检查缺失样本和小样本订单，勿据此断言没有风险。'};
 }
 function refundEvidence(c,row=null,facet=null) {
-  const x=row||c,d=refundDiagnosis(c);
+  const x=row||c,d=refundDiagnosis(row?{...c,...row}:c);
   return [`异常/观察月份 ${c.m}${facet?' · '+facet.label+'：'+row.name:''}`,
     `上月比较期${c.previousFrom||'无数据'} 至 ${c.previousTo||'无数据'}；本期 ${c.from} 至 ${c.to}`,
     `支付订单 ${fmt(x.a.paid)} → ${fmt(x.b.paid)} 笔；退款成功订单 ${fmt(x.a.refunds)} → ${fmt(x.b.refunds)} 笔（变化 ${x.change>0?'+':''}${x.change} 笔）`,
     `支付订单退款率 ${pct(x.a.refundRate)} → ${pct(x.b.refundRate)}；变化 ${refundPp(x.delta)}`,
     `订单量影响 ${refundSigned(x.volume)} 笔；退款率影响 ${refundSigned(x.risk)} 笔${x.delta==null?'（零分母不拆解）':'，未四舍五入的两项之和等于退款笔数变化'}`,
-    '诊断结论：'+d.summary,...d.findings,d.buyerDiff,d.priority,
+    (row?'分类诊断结论：':'诊断结论：')+d.summary,
+    ...(row?['以下三维度结论基于当前整体筛选，非仅所选分类：']:[]),...d.findings,d.buyerDiff,d.priority,
     '边界：按支付日期归集订单，以该订单现有退款成功状态统计；不能由相关性确认根因，需补退款原因、库存/履约记录和观察窗核验。'].join('；');
 }
 function refundHandoff(month,facetKey,index) {
