@@ -567,3 +567,82 @@ main > .notice { margin-bottom:14px; }
 @media (max-width:700px) {
   .product-quadrants .quadrant-chart-hint { display:block; font-size:13px; color:#526277; }
 }
+
+/* 05 退款诊断：成对数字放在紧凑列中，避免分类名与数值跨越整页。
+   样式只作用于退款诊断和 06 归因说明，不改变全局表格与业务导航。 */
+.refund-diagnostic,.attribution-readout { font-variant-numeric:tabular-nums; line-height:1.65; }
+.refund-diagnostic h3,.attribution-readout h3 { color:#233e59; margin:20px 0 10px; font-size:15px; }
+.refund-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:16px 28px; }
+.refund-toolbar label { display:flex; align-items:center; gap:12px; }
+.refund-toolbar select { min-width:150px; padding:9px 12px; font:inherit; }
+.refund-toolbar p { margin:0; color:#536981; font-size:13px; }
+.refund-kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.refund-kpis>div { display:grid; align-content:start; gap:6px; border:1px solid #dfe8f1; border-radius:9px; padding:14px; background:#f8fbfe; }
+.refund-kpis span,.refund-bridge span { color:#50667f; font-size:13px; }
+.refund-kpis strong { font-size:20px; color:#233e59; line-height:1.5; }
+.refund-kpis small { font-size:13px; font-weight:400; color:#536981; }
+.refund-change { display:inline-block; width:fit-content; padding:2px 7px; border-radius:5px; font-size:13px; white-space:nowrap; }
+.refund-change.is-up { color:#9d3e35; background:#fff0ed; }
+.refund-change.is-down { color:#17614f; background:#eaf5ee; }
+.refund-change.is-flat { color:#52657a; background:#edf2f7; }
+.refund-bridge { display:flex; flex-wrap:wrap; align-items:center; gap:12px; border-left:3px solid #315d8a; background:#f4f8fc; border-radius:5px; padding:14px 18px; }
+.refund-bridge>div { display:grid; gap:4px; min-width:160px; }
+.refund-bridge strong { font-size:18px; }
+.refund-bridge>b { color:#8b9eb1; font-size:16px; font-weight:500; }
+.refund-formula,.attribution-rules { margin:12px 0; padding:10px 14px; border:1px solid #dfe7ef; border-radius:7px; background:#fbfcfe; font-size:13px; }
+.refund-formula summary,.attribution-rules summary { cursor:pointer; color:#315d8a; font-weight:600; }
+.refund-formula p { margin:10px 0 0; }
+.refund-table-scroll { overflow:auto; max-width:100%; border:1px solid #e0e8f0; border-radius:7px; }
+.refund-table { width:100%; max-width:1000px; min-width:680px; border-spacing:0; table-layout:fixed; font-size:13px; line-height:1.55; }
+.refund-table th,.refund-table td { padding:9px 12px; border-bottom:1px solid #e6edf4; text-align:right; vertical-align:middle; }
+.refund-table thead th { background:#f1f5f9; color:#425d78; font-weight:600; }
+.refund-table th:first-child { width:23%; text-align:left; }
+.refund-table th:not(:first-child) { width:19.25%; }
+.refund-table tbody th { font-weight:500; }
+.refund-table td { white-space:nowrap; }
+.refund-table tr:last-child>* { border-bottom:0; }
+.refund-table tbody tr:hover>* { background:#f4f8fc; }
+.refund-table .linkbtn { text-align:left; font:inherit; padding:3px 0; text-decoration:underline; text-underline-offset:3px; }
+.refund-table strong { font-weight:650; }
+.refund-table-scroll:focus-visible,.refund-diagnostic button:focus-visible,.refund-diagnostic select:focus-visible { outline:2px solid #315d8a; outline-offset:3px; }
+.refund-conclusion { margin:20px 0; padding:0 16px 8px; border-left:3px solid #315d8a; background:#f5f8fc; }
+.refund-conclusion ul { padding-left:20px; margin:10px 0; }
+.refund-conclusion li { margin:7px 0; }
+.attribution-readout .growth-tables { max-height:none; }
+.attribution-readout .tbl { min-width:860px; table-layout:fixed; font-variant-numeric:tabular-nums; }
+.attribution-readout .tbl th:first-child { width:15%; }
+.attribution-readout .tbl th:nth-child(2),.attribution-readout .tbl th:nth-child(3) { width:18%; }
+.attribution-readout .tbl th:nth-child(4),.attribution-readout .tbl th:nth-child(5) { width:24.5%; }
+.attribution-readout .tbl td:not(:first-child) { text-align:right; white-space:normal; }
+.attribution-definitions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:18px 0; }
+.attribution-definitions section { border-top:2px solid #6d8dad; padding:0 12px; background:#f6f9fc; }
+.attribution-definitions section:last-child { border-color:#468d80; }
+.attribution-definitions p,.attribution-rules li { font-size:14px; }
+.attribution-rules li { margin:8px 0; }
+.attribution-audit { border-top:1px solid #dfe8f0; margin-top:16px; }
+.attribution-audit p { font-size:13px; overflow-wrap:anywhere; }
+@media(max-width:760px) {
+  .refund-kpis,.attribution-definitions { grid-template-columns:1fr; }
+  .refund-kpis strong { font-size:19px; }
+  .refund-toolbar { gap:12px; }
+  .refund-bridge { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+  .refund-bridge>b { font-size:14px; }
+  .refund-conclusion { padding-inline:12px; }
+}
+/* 保持月份标签单行；双期金额分行，避免长金额相邻列挤压。 */
+.refund-toolbar strong { white-space:nowrap; }
+.refund-toolbar select { width:160px; flex:none; }
+.refund-table { max-width:none; }
+.refund-mobile-hint { display:none; font-size:13px; color:#536981; }
+.attribution-readout .tbl { width:100%; min-width:780px; }
+.attribution-readout .tbl td { min-width:0; }
+.attribution-pair { display:grid; gap:5px; }
+.attribution-pair>span,.attribution-pair>strong { display:flex; justify-content:space-between; gap:8px; white-space:nowrap; font-weight:500; }
+.attribution-pair>span { color:#64788f; }
+.attribution-pair>strong { color:#203e5b; font-weight:650; }
+.attribution-pair small { color:#6a7d91; font-size:12px; font-weight:400; }
+@media(max-width:760px) {
+  .refund-mobile-hint { display:block; }
+  .refund-table th:first-child { position:sticky; left:0; z-index:1; background:#fff; box-shadow:1px 0 #e1e9f1; }
+  .refund-table thead th:first-child { background:#f1f5f9; }
+}

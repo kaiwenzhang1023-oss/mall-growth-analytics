@@ -506,68 +506,40 @@ function refundCalendar() {
 function anomalies(s) {
   const months=currentMonths();
   const monthly=months.map(m=>select([m]));
-  const changes=months.slice(1).map((m,i)=>{
-    const [a,b]=[monthly[i],monthly[i+1]];
-    const delta=a.refundRate==null||b.refundRate==null?null:b.refundRate-a.refundRate;
-    const volume=delta==null?null:(b.paid-a.paid)*a.refundRate;
-    const risk=delta==null?null:b.paid*delta;
-    return {m,a,b,delta,volume,risk};
-  });
-  const signed=n=>n==null?'—':(n>0?'+':'')+n.toFixed(1);
-  const rows=changes.map(({m,b,delta,volume,risk})=>[
-    m,delta>=.015?'业务风险告警':m.endsWith('-07')||m.endsWith('-12')?'节后波动待复核':'常规波动',fmt(b.paid),fmt(b.refunds),pct(b.refundRate),biDelta(delta,pp(delta)),signed(volume),signed(risk),
-    `<button class="linkbtn" data-signal="${m}">带证据记录行动</button>`
+  const changes=refundComparisons();
+  const rows=changes.map(c=>[
+    c.m,!c.available||c.delta==null?'数据不足':c.delta>=.015?'业务风险告警':c.m.endsWith('-07')||c.m.endsWith('-12')?'节后波动待复核':'常规波动',
+    fmt(c.b.paid),fmt(c.b.refunds),pct(c.b.refundRate),refundPp(c.delta),refundSigned(c.volume),refundSigned(c.risk),
+    `<button type="button" class="linkbtn" data-refund-month="${c.m}">查看诊断</button> · <button type="button" class="linkbtn" data-signal="${c.m}">带证据记录行动</button>`
   ]);
-  const ranked=changes.filter(x=>x.risk>0).sort((a,b)=>b.risk-a.risk).slice(0,3);
-  const highlights=ranked.length?`<ol>${ranked.map(({m,b,delta,volume,risk})=>`<li><strong>${m}</strong> · ${fmt(b.refunds)} 笔退款 / ${fmt(b.paid)} 笔支付 · 退款率较上月 ${pp(delta)}。
-    退款率变化对应约 ${signed(risk)} 笔，订单量变化对应约 ${signed(volume)} 笔。 <button class="linkbtn" data-signal="${m}">记录核查动作 →</button></li>`).join('')}</ol>`:'<p>当前范围内没有可比较的退款率上升月份。</p>';
-  const focus=ranked[0];
-  let byCategory='';
-  if(focus) {
-    const rows=meta.categories.map((name,i)=>{
-      const orders=focus.b.orders.filter(o=>o[4]===i);
-      const r=stats(orders,[]);
-      const cancel=sum(orders,o=>Number(o[7]===1));
-      return {name,r,cancel};
-    }).filter(x=>x.r.paid).sort((a,b)=>b.r.refunds-a.r.refunds);
-    byCategory=panel(focus.m+' · 哪些品类贡献了退款？',
-      table(['品类','支付订单','退款订单','退款率','发货前仅退款','退货退款'],rows.map(({name,r,cancel})=>[
-        name,fmt(r.paid),fmt(r.refunds),pct(r.refundRate),fmt(cancel),fmt(r.returns)
-      ]))+'<p class="growth-note">此表按退款笔数排序。判断是否需要处理某个品类时，同时核对订单量与退款率。</p>');
-  }
   const drops=monthly.slice(1).map((b,i)=>({a:monthly[i],b,m:months[i+1],delta:ratio(b.gmv-monthly[i].gmv,monthly[i].gmv)})).filter(x=>x.delta<-.1).sort((a,b)=>a.delta-b.delta);
   const diagnostic=drops.length?panel('成交额下跌怎么拆？',drops.map(({m,a,b,delta},i)=>
     `<details class="matrix-detail"${i===0?' open':''}><summary>${m} · GMV 环比 ${biDelta(delta,pct(delta))} · ${m.endsWith('-07')||m.endsWith('-12')?'周期性波动待复核':'风险告警待排查'}</summary>
     <p>现状：成交额从 ${money(a.gmv)} 变为 ${money(b.gmv)}。环比下跌超过 10% 进入核查。若转化拖累，优先排查库存、运费、商品评价与支付通道。</p>${waterfall(a,b)}${anomalySlices(a,b,'gmv')}</details>`).join('')):'';
-  const refundDrill=changes.filter(x=>x.delta>=.015).map(({m,a,b})=>
-    `<details class="matrix-detail"><summary>${m} · 退款风险溯源</summary>${anomalySlices(a,b,'refund')}<button class="linkbtn" data-signal="${m}">带证据记录行动 →</button></details>`).join('');
-  return diagnostic+panel('优先核查哪些月份？',highlights+'<p class="growth-note">按退款率变化对应的退款笔数排序。先以旧退款率计算订单量变化的影响，再以本月订单量计算退款率变化的影响。两项合计等于实际退款笔数变化。</p>')+byCategory+(refundDrill?panel('退款风险 · 分渠道、品类与买家类型',refundDrill):'')+panel('先判断是订单放量还是售后比例变差','<p>从月表选择一个信号，结合支付订单量、入口和品类筛选核查。退款比例升高时，优先看未发货取消和退货退款各自的贡献。</p>')+
+  return refundWorkspace(changes)+diagnostic+
     panel('每月退款变化',table(['月份','核查标签','支付订单','退款订单','退款率','较上月','订单量影响（笔）','退款率影响（笔）','下一步'],rows)+
-    '<p class="growth-note">退款率环比上升至少 1.50 个百分点列为风险告警；活动后月份标为节后波动待复核。完整月用于环比，异常标签是排查线索。</p>')+afterSales(s)+refundCalendar()+shippingCohort();
+    '<p class="growth-note">退款率环比上升至少 1.50 个百分点列为风险告警；活动后月份标为节后波动待复核。按支付月归集；大促预设按所选同日段比较，异常标签是排查线索。</p>')+afterSales(s)+refundCalendar()+shippingCohort();
 }
 function touchAttribution(pair) {
-  const periods=pair.map(period=>{
-    const rows=meta.scenes.map((_,i)=>select(period.months,[i,null,null]));
-    const last=rows.map(r=>r.gmv);
-    const shared=last.map(()=>0);
-    for(const row of rows) for(const order of row.orders) {
-      const path=order[11];
-      const whole=Math.floor(order[6]/path.length);
-      const remainder=order[6]%path.length;
-      path.forEach((touch,i)=>{shared[touch]+=whole+Number(i<remainder);});
-    }
-    return {rows,last,shared,total:sum(last,x=>x)};
-  });
+  const periods=pair.map(touchAttributionTotals);
   const graphic=`<div class="touch-chart">${meta.scenes.map((name,i)=>`<div><strong>${name}</strong>${periods.map((p,j)=>{
     const share=ratio(p.last[i],p.total);
     return `<div class="bar-row"><span>${j?'后期':'前期'} ${pct(share)}</span><div class="metric-track" aria-hidden="true"><i style="width:${(share||0)*100}%;background:${j?teal:blue}"></i></div></div>`;
   }).join('')}</div>`).join('')}</div>`;
-  return panel('推荐、搜索和其他入口各贡献了多少？',`<p>蓝色为前期，绿色为后期。横条比较按最后访问入口归属的成交额占比。</p><p class="growth-note">${pair.map(p=>p.months[0]+' 至 '+p.months.at(-1)).join(' 对比 ')}。固定使用全车型、全品类和全入口，按本页周期切换。</p>`+graphic+
-    table(['访问入口','商品展示次数 前期 → 后期','详情页 PV 前期 → 后期','成交额 前期 → 后期','按路径平均分配 前期 → 后期'],meta.scenes.map((name,i)=>[
-      name,...['exposures','clicks'].map(key=>periods.map(p=>fmt(p.rows[i][key])).join(' → ')),
-      periods.map(p=>money(p.last[i])).join(' → '),periods.map(p=>money(p.shared[i])).join(' → ')
-    ]))+
-    '<p class="growth-note">最后入口法把成交额全部计入最终入口。路径平均法按订单路径中的触点出现次数平分，两种方法各自加总均等于当期成交额。此图为模拟归因，历史成果中的 18% → 35% 指完整经营年推荐成交额月占比均值。</p>');
+  const paired=values=>`<span class="attribution-pair"><span><small>前期</small>${values[0]}</span><strong><small>后期</small>${values[1]}</strong></span>`;
+  const unknown=periods.some(p=>p.unassignedLast||p.unassignedLinear);
+  const attributionRows=meta.scenes.map((name,i)=>[
+    name,...['exposures','clicks'].map(key=>paired(periods.map(p=>fmt(p.rows[i][key])))),
+    paired(periods.map(p=>money(p.last[i]))),paired(periods.map(p=>money(p.shared[i])))
+  ]);
+  if(unknown)attributionRows.push(['未归因（缺失或无效触点）','—','—',paired(periods.map(p=>money(p.unassignedLast))),paired(periods.map(p=>money(p.unassignedLinear)))]);
+  const audit=periods.map((p,i)=>({label:i?'后期':'前期',p,lastTotal:sum(p.last,x=>x)+p.unassignedLast,linearTotal:sum(p.shared,x=>x)+p.unassignedLinear}));
+  return panel('末次触点归因：各入口成交额贡献占比',`<div class="attribution-readout"><p>蓝色代表前期，绿色代表后期。按照订单支付前最后一个有效访问入口归属全部成交 GMV，横条展示各入口的成交额贡献占比。</p><p class="growth-note">${pair.map(p=>p.months[0]+' 至 '+p.months.at(-1)).join(' 对比 ')}。固定使用全车型、全品类和全入口，按本页周期切换；不受其他模块全局筛选影响。</p>`+graphic+
+    `<h3>两种归因方法 · 同一批支付订单，分别核算</h3>`+
+    table(['访问入口','商品展示次数<br>前期 → 后期','详情页 PV<br>前期 → 后期','末次触点归因 GMV<br>前期 → 后期','线性归因 GMV<br>前期 → 后期'],attributionRows)+
+    `<div class="attribution-definitions"><section><h3>末次触点归因 · Last-touch</h3><p>订单全部 GMV 归属支付前最后一个有效触点，用于分析最终成交入口。本模型直接读取订单的最终入口字段 scene，正常数据与 touch_path 的最后一项一致。</p></section><section><h3>线性归因 · Linear</h3><p>订单 GMV 按路径内的触点出现次数平均分配，用于分析各入口在购买路径中的参与贡献。重复出现的同一入口保留多次，既有算法不去重。</p></section></div>
+    <details class="attribution-rules"><summary>查看有效触点、归因窗口与金额尾差规则</summary><ul><li>有效触点为订单 touch_path 中指向现有 6 个商城入口的索引；路径按发生先后排列，最后一项为最终入口。</li><li>归因边界是单笔订单内已生成的支付前路径。数据没有逐触点时间戳、跨会话标识，不能核验或宣称 7 天 / 30 天回溯窗口；统计期按订单支付日期归集，前后期使用同一规则。</li><li>全部金额用整数分计算：先每触点分配 floor(GMV ÷ 触点数)，余下的分按路径从前向后逐个补 1 分。例如 ¥1,000 / 3 个触点为 ¥333.34、¥333.33、¥333.33，逐单金额守恒。</li><li>现有样本没有空路径。遇到缺失 / 无效路径时不猜测线性贡献，单列“未归因”；最终入口无效时同样单列。若最终入口和路径末项不一致，保留既有计算并报告不一致笔数，需先修复源数据再解释。</li></ul></details>
+    <section class="attribution-audit"><h3>归因金额核验</h3>${audit.map(({label,p,lastTotal,linearTotal})=>`<p><strong>${label}支付 GMV ${money(p.total)}</strong> · 末次归因合计 ${money(lastTotal)} · 线性归因合计 ${money(linearTotal)} · ${lastTotal===p.total&&linearTotal===p.total?'金额一致':'金额不一致，暂停解读'}${p.missingPaths||p.pathMismatch?`；缺失/无效路径 ${fmt(p.missingPaths)} 笔，入口不一致 ${fmt(p.pathMismatch)} 笔`:''}${p.unassignedLast||p.unassignedLinear?'（合计包含未归因金额；已知入口之和未覆盖全部 GMV）':''}</p>`).join('')}<p class="growth-note">两种归因结果分别汇总，不能相加。线性归因不代表各入口创造了相同增量价值，末次归因也不代表最终入口独立创造了全部成交。此处为模拟订单归因；历史成果中的 18% → 35% 是完整经营年推荐成交额月占比均值。</p></section></div>`);
 }
 function casePage() {
   const dims=[null,null,null];
@@ -635,12 +607,15 @@ function activate(target) {
     state.tab={'04':3,'05':4,'06':5}[record.source.slice(0,2)]??6;
     if(state.tab===4&&record.scope&&data.has(record.month)) {
       const months=[...data.keys()];
-      $('start').value=months[Math.max(0,months.indexOf(record.month)-1)];
-      $('end').value=record.month;
+      const savedPeriod=record.refundContext?.scopePeriod;
+      $('start').value=savedPeriod?savedPeriod[0].slice(0,7):months[Math.max(0,months.indexOf(record.month)-1)];
+      $('end').value=savedPeriod?savedPeriod[1].slice(0,7):record.month;
       ['scene','car','cat'].forEach((id,i)=>{$(id).value=record.scope[i];});
       state.campaign=null;
+      state.refundMonth=record.month;
       history.pushState(null,'',moduleHash(state.tab));
       $('end').dispatchEvent(new Event('change'));
+      if(record.refundContext?.scopePeriod) {state.campaign=record.refundContext.scopePeriod;update();}
       return;
     }
   }
@@ -659,16 +634,11 @@ function activate(target) {
   else if(d.season) {state.season=d.season;state.point=0;}
   else if(d.metric) state.metric=d.metric;
   else if(d.point!==undefined) state.point=Number(d.point);
+  else if(d.refundMonth) {state.refundMonth=d.refundMonth;state.tab=4;}
   else if(d.signal) {
-    const [scene,car,cat]=dimensions();
-    const m=select([d.signal]);
-    const months=currentMonths();
-    const prior=select([months[months.indexOf(d.signal)-1]]);
-    const change=m.refundRate==null||prior.refundRate==null?null:m.refundRate-prior.refundRate;
-    const scope=[meta.scenes[scene],meta.cars[car],meta.categories[cat]].map(x=>x||'全部').join(' / ');
-    const volume=change==null?null:(m.paid-prior.paid)*prior.refundRate;
-    const risk=change==null?null:m.paid*change;
-    state.signal={source:'05 · 经营诊断',period:d.signal,scope:[$('scene').value,$('car').value,$('cat').value],evidence:`${d.signal} 退款率 ${pct(m.refundRate)}（${fmt(m.refunds)} / ${fmt(m.paid)}），较上月 ${pp(change)}。${risk==null?'':`订单量变化约 ${volume.toFixed(1)} 笔，退款率变化约 ${risk.toFixed(1)} 笔。`}入口 / 车型 / 品类：${scope}。`};
+    const handoff=refundHandoff(d.signal,d.refundFacet,d.refundIndex);
+    if(!handoff)return;
+    state.signal=handoff;
     state.tab=6;
   }
   else if(target.id==='open-method-drawer') {
@@ -689,6 +659,7 @@ function activate(target) {
     if(target.id==='save-action') {
       actions.unshift({action:recordDraft.action,kpi:recordDraft.kpi,owner:recordDraft.owner||'待分配',due:recordDraft.due||'待定',
         source:state.signal?.source||'主动分析',evidence:[state.signal?.evidence,recordDraft.evidence].filter(Boolean).join(' · '),benefit:recordDraft.benefit,scope:state.signal?.scope,month:isExperimentRecord()?null:state.signal?.period||$('end').value,
+        ...(state.signal?.refundContext?{refundContext:state.signal.refundContext}:{}),
         mark:Boolean($('record-mark')?.checked),status:actionStates[0]});
       saveActions();
       update();
@@ -713,6 +684,7 @@ function activate(target) {
   }
   update();
   if(d.tab!==undefined)focusModule();
+  if(d.refundMonth)$('refund-month')?.scrollIntoView({block:'start',behavior:'smooth'});
   if(d.goodsTab)document.querySelector('.analysis-view-options [aria-pressed="true"]').focus({preventScroll:true});
   if(d.experimentAction!==undefined) $('record-action').focus();
   if(target.matches('button')&&(d.point!==undefined||d.metric||d.season)) {
@@ -767,6 +739,7 @@ async function init() {
   };
   document.addEventListener('change',event=>{
     const target=event.target;
+    if(target.id==='refund-month') {state.refundMonth=target.value;update();$('refund-month').focus({preventScroll:true});}
     if(target.id==='segment-category') {state.segmentCategory=target.value;update();$('segment-category').focus();}
     if(target.dataset.experimentSlice) {
       const key=target.dataset.experimentSlice;

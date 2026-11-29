@@ -262,6 +262,135 @@ function anomalySlices(before,after,metric) {
       .sort((x,y)=>Math.abs(y[3])-Math.abs(x[3])).map(([name,...values])=>[name,...values.map(metric==='refund'?fmt:money)]));
   }).join('')+'<p class="growth-note">各维度独立拆分，同一订单会同时落在一个渠道、品类和买家类型。变化用于定位排查范围，不能证明根因。</p>';
 }
+// 05：同一批支付订单的退款成功状态，与 stats()/经营总览保持同一口径。
+// 先替换订单规模，再替换退款率；不跨渠道/品类/买家类型累加。
+function refundBridge(before,after) {
+  const a=stats(before.orders||[],[]),b=stats(after.orders||[],[]);
+  const delta=a.refundRate==null||b.refundRate==null?null:b.refundRate-a.refundRate;
+  const volume=delta==null?null:(b.paid-a.paid)*a.refundRate;
+  const risk=delta==null?null:b.paid*delta;
+  return {a,b,delta,volume,risk,change:b.refunds-a.refunds};
+}
+function refundFacets(before,after) {
+  return [
+    ['scene','渠道',meta.scenes,o=>o[2]],
+    ['category','品类',meta.categories,o=>o[4]],
+    ['buyer','买家类型',['样本内首购订单','其他订单'],o=>firstOrder.get(o[0])===o?0:1]
+  ].map(([key,label,names,classify])=>{
+    const buckets=orders=>{
+      const groups=Array.from({length:names.length+1},()=>[]);
+      for(const o of orders) {const i=classify(o);groups[Number.isInteger(i)&&i>=0&&i<names.length?i:names.length].push(o);}
+      return groups;
+    };
+    const a=buckets(before.orders),b=buckets(after.orders);
+    const labels=[...names,'未识别'];
+    return {key,label,rows:labels.flatMap((name,index)=>a[index].length||b[index].length?[{
+      name,index,...refundBridge({orders:a[index]},{orders:b[index]})
+    }]:[])};
+  });
+}
+// 日期预设覆盖不完整月份时，按同日段比较上月；上月无该日时截到月末并明示天数。
+function refundComparisons() {
+  const [start,end]=selectedPeriod(),keys=[...data.keys()];
+  return currentMonths().filter(m=>m>=start.slice(0,7)&&m<=end.slice(0,7)).map(m=>{
+    const index=keys.indexOf(m),prior=keys[index-1];
+    const from=start>m+'-01'?start:m+'-01';
+    const last=new Date(monthEnd(m)*86400000).toISOString().slice(0,10);
+    const to=end<last?end:last;
+    const full=from===m+'-01'&&to===last;
+    const previousEnd=prior?new Date(monthEnd(prior)*86400000).toISOString().slice(0,10):null;
+    const previousFrom=prior?(full?prior+'-01':prior+'-'+String(Math.min(Number(from.slice(-2)),Number(previousEnd.slice(-2)))).padStart(2,'0')):null;
+    const previousTo=prior?(full?previousEnd:prior+'-'+String(Math.min(Number(to.slice(-2)),Number(previousEnd.slice(-2)))).padStart(2,'0')):null;
+    const pick=(key,lo,hi)=>({orders:key?select([key]).orders.filter(o=>o[1]>=lo&&o[1]<=hi):[]});
+    const before=pick(prior,previousFrom,previousTo),after=pick(m,from,to);
+    return {m,prior,from,to,previousFrom,previousTo,full,available:Boolean(prior),before,after,
+      ...refundBridge(before,after),facets:refundFacets(before,after)};
+  });
+}
+const refundPp=n=>n!=null&&n!==0&&Math.abs(n)<.00005?(n>0?'上升':'下降')+'不足 0.01 个百分点':pp(n);
+const refundSigned=n=>n==null?'—':(n>0?'+':'')+n.toFixed(2);
+function refundDiagnosis(c) {
+  const summary=!c.available?'上月不在案例数据范围内，不能判断环比。':c.delta==null?
+    '至少一期没有支付订单，退款率环比及数量影响不计算。':
+    `退款成功订单 ${c.change>0?'增加':c.change<0?'减少':'持平'} ${fmt(Math.abs(c.change))} 笔；支付订单 ${fmt(c.a.paid)} → ${fmt(c.b.paid)}，退款率 ${pct(c.a.refundRate)} → ${pct(c.b.refundRate)}（${refundPp(c.delta)}）。`+
+    (c.change>0&&c.delta<=0?'退款笔数增加，但退款率未升高，不能据此判断售后风险恶化。':c.delta>0?'退款率上升是排查线索，需结合样本量、季节和退款原因验证。':'退款率未升高，继续监控售后结构。');
+  const findings=c.facets.map(f=>{
+    const comparable=f.rows.filter(x=>x.delta!=null);
+    const rises=comparable.filter(x=>x.delta>0).sort((x,y)=>y.delta-x.delta||y.b.paid-x.b.paid);
+    const top=rises[0];
+    if(!c.available)return `${f.label}：缺少上月样本。`;
+    if(!top)return `${f.label}：${comparable.length?'可比较分类没有退款率上升':'没有可比较的分类'}；单期无支付订单的分类不能判断变化。`;
+    const low=Math.min(top.a.paid,top.b.paid)<30;
+    return `${f.label}：${top.name}退款率上升最明显，${pct(top.a.refundRate)} → ${pct(top.b.refundRate)}（${refundPp(top.delta)}），支付订单 ${fmt(top.a.paid)} → ${fmt(top.b.paid)}。${low?'至少一期不足 30 笔，比例易波动，先逐单核验。':'可优先核查对应订单的退款类型与原因。'}`;
+  });
+  const buyer=c.facets.find(x=>x.key==='buyer').rows.filter(x=>x.b.paid);
+  const buyerDiff=buyer.length>1?`买家类型本期退款率相差 ${refundPp(Math.abs(buyer[0].b.refundRate-buyer[1].b.refundRate)).replace('+','')}，这是描述性差异，未经显著性检验。`:'买家类型样本不足，暂不能进行组间比较。';
+  const priority=c.facets.flatMap(f=>f.rows.filter(x=>x.delta>0&&x.a.paid>=30&&x.b.paid>=30).map(x=>({facet:f.label,...x})))
+    .sort((a,b)=>b.risk-a.risk||b.delta-a.delta).slice(0,3);
+  return {summary,findings,buyerDiff,priority:priority.length?
+    '优先排查：'+priority.map(x=>`${x.facet}「${x.name}」（退款率影响 ${refundSigned(x.risk)} 笔）`).join('；')+'。同一订单可能出现在多项中，不合并这些影响。':
+    '暂无两期各至少 30 笔且退款率上升的分类；先检查缺失样本和小样本订单，勿据此断言没有风险。'};
+}
+function refundEvidence(c,row=null,facet=null) {
+  const x=row||c,d=refundDiagnosis(c);
+  return [`异常/观察月份 ${c.m}${facet?' · '+facet.label+'：'+row.name:''}`,
+    `上月比较期${c.previousFrom||'无数据'} 至 ${c.previousTo||'无数据'}；本期 ${c.from} 至 ${c.to}`,
+    `支付订单 ${fmt(x.a.paid)} → ${fmt(x.b.paid)} 笔；退款成功订单 ${fmt(x.a.refunds)} → ${fmt(x.b.refunds)} 笔（变化 ${x.change>0?'+':''}${x.change} 笔）`,
+    `支付订单退款率 ${pct(x.a.refundRate)} → ${pct(x.b.refundRate)}；变化 ${refundPp(x.delta)}`,
+    `订单量影响 ${refundSigned(x.volume)} 笔；退款率影响 ${refundSigned(x.risk)} 笔${x.delta==null?'（零分母不拆解）':'，未四舍五入的两项之和等于退款笔数变化'}`,
+    '诊断结论：'+d.summary,...d.findings,d.buyerDiff,d.priority,
+    '边界：按支付日期归集订单，以该订单现有退款成功状态统计；不能由相关性确认根因，需补退款原因、库存/履约记录和观察窗核验。'].join('；');
+}
+function refundHandoff(month,facetKey,index) {
+  const c=refundComparisons().find(x=>x.m===month);
+  if(!c)return null;
+  const facet=c.facets.find(f=>f.key===facetKey),row=facet?.rows.find(r=>r.index===Number(index));
+  const scope=dimensions().map((v,i)=>v==null?'全部':[meta.scenes,meta.cars,meta.categories][i][v]).join(' / ');
+  const x=row||c;
+  return {source:'05 · 经营诊断',period:month,scope:[$('scene').value,$('car').value,$('cat').value],
+    evidence:refundEvidence(c,row,row?facet:null)+'；当前筛选（渠道 / 车型 / 品类）：'+scope,
+    refundContext:{month,facet:facet?.key||null,category:row?.name||null,scopePeriod:state.campaign||null,
+      beforePeriod:[c.previousFrom,c.previousTo],afterPeriod:[c.from,c.to],
+      before:{paid:x.a.paid,refunds:x.a.refunds,rate:x.a.refundRate},after:{paid:x.b.paid,refunds:x.b.refunds,rate:x.b.refundRate},
+      rateChange:x.delta,volumeImpact:x.volume,rateImpact:x.risk,refundChange:x.change}};
+}
+function refundWorkspace(changes) {
+  if(!changes.length)return panel('退款风险诊断','<p>当前日期范围没有支付月份。</p>');
+  const c=changes.find(x=>x.m===state.refundMonth)||changes.at(-1),d=refundDiagnosis(c);
+  const beforeCount=n=>c.available?fmt(n):'—';
+  const countChange=c.available?(c.change>0?'+':'')+fmt(c.change)+' 笔':'—（无上月数据）';
+  const rateDelta=(delta)=>delta==null?'—':`<span class="refund-change ${delta>0?'is-up':delta<0?'is-down':'is-flat'}">${refundPp(delta)}</span>`;
+  const cells=c.facets.map(f=>`<section class="refund-facet"><h3>按${f.label}</h3><div class="refund-table-scroll" role="region" tabindex="0" aria-label="按${f.label}退款比较"><table class="refund-table"><thead><tr><th scope="col">${f.label}</th><th scope="col">支付订单<br>上月 → 本月</th><th scope="col">退款成功订单<br>上月 → 本月</th><th scope="col">退款率<br>上月 → 本月</th><th scope="col">退款率变化<br>百分点</th></tr></thead><tbody>${f.rows.length?[...f.rows].sort((a,b)=>(b.delta??-Infinity)-(a.delta??-Infinity)||b.b.paid-a.b.paid).map(r=>`<tr><th scope="row"><button type="button" class="linkbtn" data-signal="${c.m}" data-refund-facet="${f.key}" data-refund-index="${r.index}" aria-label="带入${r.name}的退款诊断证据">${escapeHtml(r.name)} ↗</button></th><td>${beforeCount(r.a.paid)} → <strong>${fmt(r.b.paid)}</strong></td><td>${beforeCount(r.a.refunds)} → <strong>${fmt(r.b.refunds)}</strong></td><td>${pct(r.a.refundRate)} → <strong>${pct(r.b.refundRate)}</strong></td><td>${rateDelta(r.delta)}</td></tr>`).join(''):'<tr><td colspan="5">两期均无支付订单。</td></tr>'}</tbody></table></div></section>`).join('');
+  return panel('退款风险诊断 · 先看比例，再查订单',`<div class="refund-diagnostic"><div class="refund-toolbar"><label><strong>诊断月份</strong><select id="refund-month" class="inputbox">${changes.map(x=>`<option value="${x.m}"${x.m===c.m?' selected':''}>${x.m}</option>`).join('')}</select></label><p>上月 ${c.previousFrom||'无数据'} — ${c.previousTo||'无数据'}<br>本月 ${c.from} — ${c.to}</p></div>
+    <p class="growth-note">${c.full?'按完整支付月份比较。':'按当前大促日期范围比较各月与上月同日段；上月无该日时截到月末，请同时核对天数。'}上月基线可取自日期筛选之外，渠道、车型、品类采用当前筛选。退款率 = 退款成功订单 ÷ 同期全部支付订单；包括未发货仅退款，以订单现有售后状态跟踪，不按退款完成月混算。</p>
+    <h3>1 · 退款风险概览</h3><div class="refund-kpis"><div><span>支付订单 · 上月 → 本月</span><strong>${beforeCount(c.a.paid)} → ${fmt(c.b.paid)}<small> 笔</small></strong></div><div><span>退款成功订单 · 上月 → 本月</span><strong>${beforeCount(c.a.refunds)} → ${fmt(c.b.refunds)}<small> 笔</small></strong><small>数量变化 ${countChange}</small></div><div><span>支付订单退款率 · 上月 → 本月</span><strong>${pct(c.a.refundRate)} → ${pct(c.b.refundRate)}</strong>${rateDelta(c.delta)}</div></div>
+    <h3>2 · 退款数量变化拆解</h3><div class="refund-bridge"><div><span>订单量变化影响</span><strong>${refundSigned(c.volume)} 笔</strong></div><b aria-hidden="true">＋</b><div><span>退款率变化影响</span><strong>${refundSigned(c.risk)} 笔</strong></div><b aria-hidden="true">＝</b><div><span>退款订单实际变化</span><strong>${countChange}</strong></div></div>
+    <details class="refund-formula"><summary>查看拆解公式与限制</summary><p>订单量影响 =（本月支付订单 − 上月支付订单）× 上月退款率。退款率影响 = 本月支付订单 ×（本月退款率 − 上月退款率）。先替换订单量，再替换退款率；未舍入结果相加严格还原退款订单变化。页面保留 2 位小数，分项显示之和最多产生 0.01 笔尾差；这是统计分解，不是逐单因果归属。一期支付订单为 0 时不拆解，不把缺失退款率当成 0。</p></details>
+    <h3>3 · 退款风险维度下钻</h3><p class="growth-note">三个维度分别覆盖同一批订单，不互相相加。点分类名称可带该分类证据到行动记录。买家类型沿用样本内首购订单 / 其他订单，不等同于完整企业新老客身份。</p><p class="refund-mobile-hint">左右滑动表格，可查看退款订单、退款率及变化。</p>${cells}
+    <section class="refund-conclusion" aria-label="自动退款诊断结论"><h3>4 · 自动诊断与排查建议</h3><p><strong>${escapeHtml(d.summary)}</strong></p><ul>${d.findings.map(x=>`<li>${escapeHtml(x)}</li>`).join('')}<li>${escapeHtml(d.buyerDiff)}</li></ul><p>${escapeHtml(d.priority)}</p><p class="growth-note">至少 30 笔仅是小样本提示门槛，不是显著性检验。先逐单查退款类型、原因，再查尺码/适配、发货时效、库存和活动折扣；当前字段不足以确认根因。订单月份越接近样本末尾，越要核查售后观察期是否一致。</p></section>
+    <button type="button" class="btn" data-signal="${c.m}">带证据记录行动 →</button></div>`);
+}
+
+// 06：复用既有末次入口及逐触点线性算法，不对重复出现的入口去重。
+function touchAttributionTotals(period) {
+  const rows=meta.scenes.map((_,i)=>select(period.months,[i,null,null]));
+  const last=rows.map(r=>r.gmv),shared=last.map(()=>0);
+  const orders=select(period.months,[null,null,null]).orders;
+  let unassignedLast=0,unassignedLinear=0,missingPaths=0,pathMismatch=0;
+  for(const order of orders) {
+    if(!Number.isInteger(order[2])||order[2]<0||order[2]>=last.length)unassignedLast+=order[6];
+    const path=order[11];
+    if(!Array.isArray(path)||!path.length||path.some(t=>!Number.isInteger(t)||t<0||t>=shared.length)) {
+      // 既有数据没有缺失路径；防御性展示为未归因，不将缺失触点随意补成已知入口。
+      unassignedLinear+=order[6];missingPaths++;continue;
+    }
+    if(path.at(-1)!==order[2])pathMismatch++;
+    const whole=Math.floor(order[6]/path.length),remainder=order[6]%path.length;
+    path.forEach((touch,i)=>{shared[touch]+=whole+Number(i<remainder);});
+  }
+  return {rows,last,shared,total:sum(orders,o=>o[6]),unassignedLast,unassignedLinear,missingPaths,pathMismatch};
+}
+
 function escapeHtml(value) {
   return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
