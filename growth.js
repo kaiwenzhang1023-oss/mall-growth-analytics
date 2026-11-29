@@ -522,6 +522,14 @@ function refundCalendar() {
     return [m,...counts.map(fmt),fmt(sum(counts,n=>n))];
   }))+'<p class="growth-note">按退款完成日期统计成功退款事件，含前月支付、本月完成退款的订单；不以本月支付或本月发货订单作分母，因此本表只展示笔数。仅包含案例支付样本，不包含样本区间前的订单。</p>';
 }
+// 核验明细属于退款诊断的证据层：保留日期边界提示，三份明细独立折叠。
+function aftersalesEvidence(s,c) {
+  return `<section class="aftersales-workspace" aria-label="补充核验明细"><h3>补充核验明细 · 事件月份与订单队列</h3><p class="growth-note">当前诊断月份为 ${c.m}；下列明细沿用全局日期筛选 ${selectedPeriod()[0]} 至 ${selectedPeriod()[1]} 及维度筛选。明细可能涵盖多个月，不是上方单月的直接加总。退款完成月与发货月明细按所选月份展示完整自然月；支付队列明细仍按所选支付日段筛选。可同时展开多份明细对照。</p>
+    <div class="aftersales-basis"><strong>三种归集日期不同，不能混用数量与分母</strong><p>例如：同一笔订单 6 月发货、7 月完成退货退款。在“退款完成月份”表计入 7 月退款笔数；在“发货月份队列”表计入 6 月已发货订单及其后续退货退款；在“支付订单队列”表按原支付日期归集。三张表可能重复观察同一订单，数量不能相加，也不能用 7 月退款笔数直接除以 7 月发货订单数。</p></div>
+    <details class="aftersales-detail aftersales-payment"><summary>支付订单队列 · 核对退款类型与品类结构</summary><div class="aftersales-detail-body"><p class="growth-note">回答：所选支付日期内的这批订单，后来发生了哪些退款？支付订单退款率的分母为同批全部支付订单，与发货队列分母不同。</p>${afterSales(s)}</div></details>
+    <details class="aftersales-detail"><summary>退款发生情况 · 按退款完成月份</summary><div class="aftersales-detail-body"><p class="growth-note">回答：这个月实际完成了多少笔退款？</p>${refundCalendar()}</div></details>
+    <details class="aftersales-detail"><summary>发货订单售后表现 · 按发货月份队列</summary><div class="aftersales-detail-body"><p class="growth-note">回答：这个月发货的这批订单，后来有多少发生退款或退货？</p>${shippingCohort()}</div></details></section>`;
+}
 function anomalies(s) {
   const monthly=refundComparisons('month'),yearly=refundComparisons('year');
   const changes=state.diagnosticBasis==='year'?yearly:monthly;
@@ -534,14 +542,10 @@ function anomalies(s) {
     return [m.m,money(m.b.gmv),diagnosticBadge(gm(m)),diagnosticBadge(gm(y)),pct(m.b.refundRate),diagnosticBadge(m.delta,'refund',true),diagnosticBadge(y.delta,'refund',true),
       clues.join('；')||'未触发演示阈值',`<button class="linkbtn" data-refund-month="${m.m}">查看诊断</button>`];
   });
-  return diagnosticOverview(monthly,yearly)+gmvDiagnosis(c,monthly,yearly)+refundWorkspace(changes,true)+
+  return diagnosticOverview(monthly,yearly)+
     panel('月份信号清单 · 环比与同比并看',table(['月份','支付 GMV','GMV 环比','GMV 同比','退款率','退款率环比（百分点）','退款率同比（百分点）','排查线索','下一步'],rows)+
       '<p class="growth-note">绿色表示改善（GMV 上升、退款率下降），红色表示承压（GMV 下降、退款率上升）；箭头表示数值方向，灰色表示持平或无法比较。环比 GMV 下跌超过 10%、退款率上升至少 1.50 个百分点为既有演示排查阈值，不是已确认的业务故障。同比作为背景核验，不套用新的告警阈值。— 表示基线缺失或分母为 0。</p>')+
-    panel('售后核验 · 事件月份与订单队列',`<div class="aftersales-workspace"><p class="growth-note">上方诊断月份为 ${c.m}；下列明细沿用全局日期筛选 ${selectedPeriod()[0]} 至 ${selectedPeriod()[1]} 及维度筛选。明细可能涵盖多个月，不是上方单月的直接加总。快捷活动日期在此按所属月份展示完整自然月，支付队列明细仍按所选支付日段筛选。</p>
-      <div class="aftersales-basis"><strong>两张表的“月份”不是同一含义</strong><p>例如：同一笔订单 6 月发货、7 月完成退货退款。在“退款完成月份”表计入 7 月退款笔数；在“发货月份队列”表计入 6 月已发货订单及其后续退货退款。两表从不同角度观察同一订单，数量不能相加，也不能用 7 月退款笔数直接除以 7 月发货订单数。</p></div>
-      <section class="aftersales-view"><h3>退款发生情况 · 按退款完成月份</h3><p class="growth-note">回答：这个月实际完成了多少笔退款？</p>${refundCalendar()}</section>
-      <section class="aftersales-view"><h3>发货订单售后表现 · 按发货月份队列</h3><p class="growth-note">回答：这个月发货的这批订单，后来有多少发生退款或退货？</p>${shippingCohort()}</section>
-      <details class="aftersales-payment"><summary>支付订单队列 · 核对退款类型与品类结构</summary><p class="growth-note">按所选支付日期归集，退款率分母为同批支付订单；与上面的发货队列分母不同。</p>${afterSales(s)}</details></div>`);
+    gmvDiagnosis(c,monthly,yearly)+refundWorkspace(changes,true,aftersalesEvidence(s,c));
 }
 function touchAttribution(pair) {
   const periods=pair.map(touchAttributionTotals);

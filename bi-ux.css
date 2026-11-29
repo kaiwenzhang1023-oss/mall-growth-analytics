@@ -694,12 +694,8 @@ main > .notice { margin-bottom:14px; }
 .diagnostic-signals p {line-height:2.2;}
 .aftersales-basis {padding:12px 16px;border-left:3px solid #537fa7;background:#f0f6fb;border-radius:4px;line-height:1.7;}
 .aftersales-basis p {margin:6px 0 0;}
-.aftersales-view {padding:18px 0;border-bottom:1px solid #dfe8f1;min-width:0;}
-.aftersales-view h3 {margin:0 0 8px;font-size:16px;}
 .aftersales-definition {font-size:13px;color:#536982;line-height:1.7;}
 .aftersales-definition p {margin:8px 0;}
-.aftersales-payment {margin-top:16px;}
-.aftersales-payment > summary {cursor:pointer;font-weight:650;padding:10px;background:#f4f8fc;border:1px solid #dfe8f1;border-radius:5px;}
 .aftersales-payment .panel {box-shadow:none;border:0;padding:12px 0;margin:0;}
 .aftersales-workspace .tbl {font-variant-numeric:tabular-nums;}
 @media(max-width:640px){.aftersales-basis {padding:10px 12px;}.diagnostic-change {font-size:12px;padding:2px 6px;}}
@@ -710,3 +706,13 @@ main > .notice { margin-bottom:14px; }
 .gmv-conclusion ul {padding-left:20px;margin:10px 0;}
 .gmv-conclusion li {margin:7px 0;}
 @media(max-width:640px){.gmv-conclusion {padding-inline:12px;}}
+
+/* 05 证据先于结论：统一三份独立明细的折叠与键盘交互样式。 */
+.aftersales-workspace {margin-top:24px;padding-top:18px;border-top:1px solid #dfe8f1;min-width:0;}
+.aftersales-detail {margin:10px 0;border:1px solid #dfe8f1;border-radius:6px;min-width:0;overflow:hidden;}
+.aftersales-detail > summary {cursor:pointer;padding:12px 14px;font-size:14px;font-weight:650;color:#284e72;background:#f4f8fc;line-height:1.6;}
+.aftersales-detail > summary:hover {background:#eaf2fa;}
+.aftersales-detail > summary:focus-visible {outline:2px solid #315d8a;outline-offset:-3px;}
+.aftersales-detail[open] > summary {border-bottom:1px solid #dfe8f1;}
+.aftersales-detail-body {padding:0 14px 12px;min-width:0;}
+@media(max-width:640px){.aftersales-detail > summary {padding:10px 12px;}.aftersales-detail-body {padding-inline:10px;}}

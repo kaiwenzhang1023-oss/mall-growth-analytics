@@ -451,7 +451,7 @@ function refundHandoff(month,facetKey,index) {
       before:{paid:c.available?x.a.paid:null,refunds:c.available?x.a.refunds:null,rate:x.a.refundRate},after:{paid:x.b.paid,refunds:x.b.refunds,rate:x.b.refundRate},
       rateChange:x.delta,volumeImpact:x.volume,rateImpact:x.risk,refundChange:c.available?x.change:null}};
 }
-function refundWorkspace(changes,embedded=false) {
+function refundWorkspace(changes,embedded=false,evidenceMarkup='') {
   if(!changes.length)return panel('退款风险诊断','<p>当前日期范围没有支付月份。</p>');
   const c=changes.find(x=>x.m===state.refundMonth)||changes.at(-1),d=refundDiagnosis(c);
   const beforeCount=n=>c.available?fmt(n):'—';
@@ -464,6 +464,7 @@ function refundWorkspace(changes,embedded=false) {
     <h3>退款数量变化拆解</h3><div class="refund-bridge"><div><span>订单量变化影响</span><strong>${refundSigned(c.volume)} 笔</strong></div><b aria-hidden="true">＋</b><div><span>退款率变化影响</span><strong>${refundSigned(c.risk)} 笔</strong></div><b aria-hidden="true">＝</b><div><span>退款订单实际变化</span><strong>${countChange}</strong></div></div>
     <details class="refund-formula"><summary>查看拆解公式与限制</summary><p>订单量影响 =（本期支付订单 − 基期支付订单）× 基期退款率。退款率影响 = 本期支付订单 ×（本期退款率 − 基期退款率）。先替换订单量，再替换退款率；未舍入结果相加严格还原退款订单变化。页面保留 2 位小数，分项显示之和最多产生 0.01 笔尾差；这是统计分解，不是逐单因果归属。一期支付订单为 0 时不拆解，不把缺失退款率当成 0。</p></details>
     <h3>退款风险维度下钻</h3><p class="growth-note">三个维度分别覆盖同一批订单，不互相相加。点分类名称可带该分类证据到行动记录。买家类型沿用样本内首购订单 / 其他订单，不等同于完整企业新老客身份。</p><p class="refund-mobile-hint">左右滑动表格，可查看退款订单、退款率及变化。</p>${cells}
+    ${evidenceMarkup}
     <section class="refund-conclusion" aria-label="自动退款诊断结论"><h3>自动诊断与排查建议</h3><p><strong>${escapeHtml(d.summary)}</strong></p><ul>${d.findings.map(x=>`<li>${escapeHtml(x)}</li>`).join('')}<li>${escapeHtml(d.buyerDiff)}</li></ul><p>${escapeHtml(d.priority)}</p><p class="growth-note">至少 30 笔仅是小样本提示门槛，不是显著性检验。先逐单查退款类型、原因，再查尺码/适配、发货时效、库存和活动折扣；当前字段不足以确认根因。订单月份越接近样本末尾，越要核查售后观察期是否一致。</p></section>
     <button type="button" class="btn" data-signal="${c.m}">带退款证据记录行动 →</button></div>`);
 }
