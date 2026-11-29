@@ -102,5 +102,38 @@ values.start.value='2023-01';values.end.value='2023-01';run("state.campaign=null
 assert.equal(run("refundComparisons('year')[0].available"),false);assert.match(run('anomalies(selectScope())'),/无基线/);assert.match(run('anomalies(selectScope())'),/缺少 2022-01 基线/);assert.equal(run("refundHandoff('2023-01').refundContext.before.paid"),null);assert.equal(run("refundHandoff('2023-01').refundContext.refundChange"),null);
 values.start.value='2024-09';values.end.value='2024-09';
 const handoffYear=run("refundHandoff('2024-09','category',1)");assert.equal(handoffYear.refundContext.comparisonBasis,'year');assert.equal(handoffYear.refundContext.beforePeriod[0],'2023-09-01');assert.match(handoffYear.evidence,/上年同期比较期（同比）/);
-const pageHtml=run('anomalies(selectScope())');assert.equal((pageHtml.match(/GMV 变化诊断/g)||[]).length,1);assert.match(pageHtml,/GMV 同比/);assert.match(pageHtml,/按统计日期区分/);assert.doesNotMatch(pageHtml,/NaN|Infinity/);
+const pageHtml=run('anomalies(selectScope())');assert.equal((pageHtml.match(/GMV 变化诊断/g)||[]).length,1);assert.match(pageHtml,/GMV 同比/);assert.match(pageHtml,/事件月份与订单队列/);assert.doesNotMatch(pageHtml,/NaN|Infinity/);
 console.log(`PASS ${comparisons} MoM and ${yearComparisons} YoY filtered month comparisons; ${paths} per-order attribution conservation checks; zero denominators, dates, category evidence, repeated/missing paths and seasonal renders.`);
+
+// 发货队列：逐月逐维度对照原始发货日期，分母排除未发货仅退款。
+const allOrders=Object.values(payload.months).flatMap(m=>m.orders);
+values.start.value='2022-10';values.end.value='2024-09';run('state.campaign=null');
+let shippingChecks=0;
+for(const filter of [{},...payload.metadata.categories.map((_,i)=>({cat:String(i)})),...payload.metadata.scenes.map((_,i)=>({scene:String(i)})),...payload.metadata.cars.map((_,i)=>({car:String(i)}))]){
+ for(const id of ['scene','cat','car'])values[id].value=filter[id]??'';
+ const matching=allOrders.filter(o=>[['scene',2],['car',3],['cat',4]].every(([id,i])=>filter[id]==null||o[i]===+filter[id]));
+ const raw=m=>matching.filter(o=>o[8]&&o[8].startsWith(m));
+ for(const r of run('shippingCohortRows()')){
+  const orders=raw(r.month),only=orders.filter(o=>o[7]===2).length,returns=orders.filter(o=>o[7]===3).length;
+  assert.equal(r.shipped,orders.length);assert.equal(r.shippedOnly,only);assert.equal(r.returns,returns);
+  assert.equal(r.refundRate,orders.length?(only+returns)/orders.length:null);assert.equal(r.returnRate,orders.length?returns/orders.length:null);
+  const d=new Date(r.month+'-01T00:00:00Z');
+  for(const [key,m] of [['mom',new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)).toISOString().slice(0,7)],['yoy',String(d.getUTCFullYear()-1)+r.month.slice(4)]]){
+   const base=raw(m),rate=base.length?base.filter(o=>o[7]===3).length/base.length:null;
+   assert.equal(r[key],rate==null||r.returnRate==null?null:r.returnRate-rate);
+  }
+  shippingChecks++;
+ }
+ const calendar=run('aftersalesMonthRows(9)');
+ for(const [month,orders] of calendar){assert.equal(orders.length,matching.filter(o=>o[9]&&o[9].startsWith(month)).length);}
+}
+for(const id of ['scene','cat','car'])values[id].value='';
+const cross=allOrders.find(o=>o[7]===3&&o[8].slice(0,7)!==o[9].slice(0,7));assert.ok(cross);
+assert.ok(run('aftersalesMonthRows(8)').get(cross[8].slice(0,7)).includes(cross));assert.ok(run('aftersalesMonthRows(9)').get(cross[9].slice(0,7)).includes(cross));
+assert.match(run("diagnosticBadge(.1)"),/is-good/);assert.match(run("diagnosticBadge(.1,'refund',true)"),/is-bad/);assert.match(run("diagnosticBadge(-.1,'refund',true)"),/is-good/);assert.match(run('diagnosticBadge(null)'),/is-neutral/);
+console.log(`PASS ${shippingChecks} shipping cohort comparisons; refund event grouping, cross-month order, business-aware colors.`);
+
+values.cat.value='999';
+for(const r of run('shippingCohortRows()')){assert.equal(r.shipped,0);assert.equal(r.refundRate,null);assert.equal(r.returnRate,null);assert.equal(r.mom,null);assert.equal(r.yoy,null);}
+assert.doesNotMatch(run('shippingCohort()'),/NaN|Infinity/);values.cat.value='';
+console.log('PASS empty shipment cohort and zero denominator rendering.');

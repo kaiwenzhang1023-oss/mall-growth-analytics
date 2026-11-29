@@ -324,13 +324,20 @@ function refundComparisons(basis='month') {
   });
 }
 const diagnosticPct=n=>n==null?'—':(n>0?'+':'')+pct(n);
+// 颜色表达业务方向：退款/退货率下降为改善，GMV 上升为改善。
+function diagnosticBadge(value,kind='gmv',points=false) {
+  const missing=value==null||!Number.isFinite(value),flat=missing||value===0;
+  const good=!flat&&(kind==='gmv'?value>0:value<0);
+  return `<span class="diagnostic-change ${flat?'is-neutral':good?'is-good':'is-bad'}">${missing?'—':value>0?'▲ ':value<0?'▼ ':'• '}${missing?'无可比基线':points?refundPp(value):diagnosticPct(value)}</span>`;
+}
+
 function diagnosticOverview(monthly,yearly) {
   const c=monthly.find(x=>x.m===state.refundMonth)||monthly.at(-1);
   if(!c)return '';
   const y=yearly.find(x=>x.m===c.m),basis=state.diagnosticBasis||'month';
-  const change=x=>x.available?diagnosticPct(ratio(x.b.gmv-x.a.gmv,x.a.gmv)):'—（无基线）';
+  const change=x=>diagnosticBadge(x.available?ratio(x.b.gmv-x.a.gmv,x.a.gmv):null);
   return panel('诊断范围与经营信号',`<div class="diagnostic-overview"><div class="refund-toolbar"><label><strong>诊断月份</strong><select id="refund-month" class="inputbox">${monthly.map(x=>`<option value="${x.m}"${x.m===c.m?' selected':''}>${x.m}</option>`).join('')}</select></label><div class="growth-switch" aria-label="诊断比较基准"><button type="button" class="btn" data-diagnostic-basis="month" aria-pressed="${basis==='month'}">环比 · 对比上月</button><button type="button" class="btn" data-diagnostic-basis="year" aria-pressed="${basis==='year'}">同比 · 对比上年同期</button></div></div><p class="growth-note">月份和比较基准同步作用于下方 GMV 与退款诊断。当前日期段 ${c.from} 至 ${c.to}；比较期沿用相同维度。首年没有上年同期样本时显示“无基线”，不填 0。</p>
-    <div class="diagnostic-signals"><section><h3>GMV · 当前月份</h3><strong>${money(c.b.gmv)}</strong><p>环比 ${change(c)}<br>同比 ${change(y)}</p></section><section><h3>支付订单 · 当前月份</h3><strong>${fmt(c.b.paid)} 笔</strong><p>上月 ${c.available?fmt(c.a.paid):'—'} 笔<br>上年同期 ${y.available?fmt(y.a.paid):'—'} 笔</p></section><section><h3>支付订单退款率</h3><strong>${pct(c.b.refundRate)}</strong><p>环比 ${c.available?refundPp(c.delta):'—（无基线）'}<br>同比 ${y.available?refundPp(y.delta):'—（无基线）'}</p></section></div>
+    <div class="diagnostic-signals"><section><h3>GMV · 当前月份</h3><strong>${money(c.b.gmv)}</strong><p>环比 ${change(c)}<br>同比 ${change(y)}</p></section><section><h3>支付订单 · 当前月份</h3><strong>${fmt(c.b.paid)} 笔</strong><p>上月 ${c.available?fmt(c.a.paid):'—'} 笔<br>上年同期 ${y.available?fmt(y.a.paid):'—'} 笔</p></section><section><h3>支付订单退款率</h3><strong>${pct(c.b.refundRate)}</strong><p>环比 ${diagnosticBadge(c.available?c.delta:null,'refund',true)}<br>同比 ${diagnosticBadge(y.available?y.delta:null,'refund',true)}</p></section></div>
     <p class="diagnostic-reading"><strong>阅读顺序：</strong>先结合环比与同比识别变化，再看 GMV 驱动因素和退款结构，最后核查订单与记录行动。两种基准各有用途，不把节后回落直接判成经营恶化。</p></div>`);
 }
 function gmvDiagnosis(c,monthly,yearly) {
@@ -338,16 +345,16 @@ function gmvDiagnosis(c,monthly,yearly) {
   const mom=m.available?ratio(m.b.gmv-m.a.gmv,m.a.gmv):null;
   const yoy=y.available?ratio(y.b.gmv-y.a.gmv,y.a.gmv):null;
   const interpretation=mom!=null&&mom<0&&yoy!=null&&yoy>0?
-    `环比 ${diagnosticPct(mom)}，同比 ${diagnosticPct(yoy)}：较上月回落，但高于上年同期。需结合活动节奏和订单结构核查，不能直接判定持续恶化。`:
-    mom!=null&&mom<0&&yoy!=null&&yoy<0?`环比 ${diagnosticPct(mom)}，同比 ${diagnosticPct(yoy)}：两个基准均回落，优先排查流量、转化和客单价。`:
-    yoy==null?`环比 ${diagnosticPct(mom)}；上年同期 ${y.comparisonMonth} 不在案例范围内，无法核验同比。当前只能提供短期变化线索。`:
-    `环比 ${diagnosticPct(mom)}，同比 ${diagnosticPct(yoy)}。结合当前比较基准拆解变化；增长也需同时核查退款与履约。`;
+    `环比 ${diagnosticBadge(mom)}，同比 ${diagnosticBadge(yoy)}：较上月回落，但高于上年同期。需结合活动节奏和订单结构核查，不能直接判定持续恶化。`:
+    mom!=null&&mom<0&&yoy!=null&&yoy<0?`环比 ${diagnosticBadge(mom)}，同比 ${diagnosticBadge(yoy)}：两个基准均回落，优先排查流量、转化和客单价。`:
+    yoy==null?`环比 ${diagnosticBadge(mom)}；上年同期 ${y.comparisonMonth} 不在案例范围内，无法核验同比。当前只能提供短期变化线索。`:
+    `环比 ${diagnosticBadge(mom)}，同比 ${diagnosticBadge(yoy)}。结合当前比较基准拆解变化；增长也需同时核查退款与履约。`;
   const calendarHint={'06':'本月包含 618，需检查促销流量、折扣和售后观察期。','07':'上月包含 618，环比回落可能受活动高基数影响，需用同比和商品结构核查，不能直接判为正常。','11':'本月包含双 11，检查预热、正式活动和支付结构；两年的活动节奏未必完全一致。','12':'上月包含双 11，本月仍有双 12，不能只用单月环比推断经营能力。','01':'对比年末活动高基数时，需另行核查春节日期错位和活动收尾的影响。'}[c.m.slice(-2)]||'结合骑行淡旺季、活动节奏与当前商品结构复查，不将季节标签当作根因。';
   const factor=salesBridge(c.a,c.b);
   const driver=factor.length?[...factor].sort((a,b)=>a[1]-b[1])[0]:null;
   const hint=!factor.length?'至少一期缺少访问或支付订单，不能完成驱动因素拆解。':driver&&driver[1]<0?`当前${c.comparisonName}下，最大负向因素为${driver[0]}，对应 ${money(driver[1])}。按渠道与品类核查变化，不能把统计分解当作因果证明。`:'当前比较下，流量、成单率和客单价均未拖累 GMV；仍需检查退款、履约及增长质量。';
   return panel('GMV 变化诊断 · '+c.m,`<div class="diagnostic-gmv"><p><strong>${interpretation}</strong></p><p>${calendarHint}</p><p class="growth-note">GMV = 曝光访问 PV × 商城整体成单率（支付订单 ÷ 曝光访问 PV）× 客单价（支付 GMV ÷ 支付订单）。这里的流量按 PV 计，不是去重 UV。</p><p class="growth-note">${c.beforeLabel} ${c.previousFrom||c.comparisonMonth+'（无数据）'} 至 ${c.previousTo||'—'}；本期 ${c.from} 至 ${c.to}。自然月/同日段不等于对齐春节或大促节奏。</p>`+
-    (c.available?`<p>本期 ${money(c.b.gmv)}，${c.beforeLabel} ${money(c.a.gmv)}，${c.comparisonName} ${diagnosticPct(ratio(c.b.gmv-c.a.gmv,c.a.gmv))}。</p><p>${hint}</p>${waterfall(c.a,c.b,[c.beforeLabel,'本期'])}<div class="diagnostic-gmv-slices">${anomalySlices(c.before,c.after,'gmv',[c.beforeLabel,'本期'],true)}</div>`:
+    (c.available?`<p>本期 ${money(c.b.gmv)}，${c.beforeLabel} ${money(c.a.gmv)}，${c.comparisonName} ${diagnosticBadge(ratio(c.b.gmv-c.a.gmv,c.a.gmv))}。</p><p>${hint}</p>${waterfall(c.a,c.b,[c.beforeLabel,'本期'])}<div class="diagnostic-gmv-slices">${anomalySlices(c.before,c.after,'gmv',[c.beforeLabel,'本期'],true)}</div>`:
     `<p>缺少 ${c.comparisonMonth} 基线，暂不生成${c.comparisonName}分解；可切换环比查看短期变化。保留本期数据，不补造比较值。</p>`)+
     '<p class="growth-note">核查路径：流量变化看入口与活动，转化变化查库存、运费、评价和支付路径，客单价变化查商品结构与折扣。月份属于淡旺季只是背景，不能单凭月份确认异常根因。</p></div>');
 }
@@ -406,7 +413,7 @@ function refundWorkspace(changes,embedded=false) {
   const c=changes.find(x=>x.m===state.refundMonth)||changes.at(-1),d=refundDiagnosis(c);
   const beforeCount=n=>c.available?fmt(n):'—';
   const countChange=c.available?(c.change>0?'+':'')+fmt(c.change)+' 笔':`—（无${c.beforeLabel||'上月'}数据）`;
-  const rateDelta=(delta)=>delta==null?'—':`<span class="refund-change ${delta>0?'is-up':delta<0?'is-down':'is-flat'}">${refundPp(delta)}</span>`;
+  const rateDelta=delta=>diagnosticBadge(delta,'refund',true);
   const cells=c.facets.map(f=>`<section class="refund-facet"><h3>按${f.label}</h3><div class="refund-table-scroll" role="region" tabindex="0" aria-label="按${f.label}退款比较"><table class="refund-table"><thead><tr><th scope="col">${f.label}</th><th scope="col">支付订单<br>${c.beforeLabel||'上月'} → 本期</th><th scope="col">退款成功订单<br>${c.beforeLabel||'上月'} → 本期</th><th scope="col">退款率<br>${c.beforeLabel||'上月'} → 本期</th><th scope="col">退款率变化<br>百分点</th></tr></thead><tbody>${f.rows.length?[...f.rows].sort((a,b)=>(b.delta??-Infinity)-(a.delta??-Infinity)||b.b.paid-a.b.paid).map(r=>`<tr><th scope="row"><button type="button" class="linkbtn" data-signal="${c.m}" data-refund-facet="${f.key}" data-refund-index="${r.index}" aria-label="带入${r.name}的退款诊断证据">${escapeHtml(r.name)} ↗</button></th><td>${beforeCount(r.a.paid)} → <strong>${fmt(r.b.paid)}</strong></td><td>${beforeCount(r.a.refunds)} → <strong>${fmt(r.b.refunds)}</strong></td><td>${pct(r.a.refundRate)} → <strong>${pct(r.b.refundRate)}</strong></td><td>${rateDelta(r.delta)}</td></tr>`).join(''):'<tr><td colspan="5">两期均无支付订单。</td></tr>'}</tbody></table></div></section>`).join('');
   return panel('退款风险诊断 · 先看比例，再查订单',`<div class="refund-diagnostic">${embedded?'':`<div class="refund-toolbar"><label><strong>诊断月份</strong><select id="refund-month" class="inputbox">${changes.map(x=>`<option value="${x.m}"${x.m===c.m?' selected':''}>${x.m}</option>`).join('')}</select></label><p>${c.beforeLabel||'上月'} ${c.previousFrom||'无数据'} — ${c.previousTo||'无数据'}<br>本期 ${c.from} — ${c.to}</p></div>`}
     <p class="growth-note">${c.full?'按完整支付月份比较。':'按当前日期范围比较同日段；基期无该日时截到月末，请同时核对天数。'}${c.beforeLabel||'上月'}基线可取自日期筛选之外，渠道、车型、品类采用当前筛选。退款率 = 退款成功订单 ÷ 同期全部支付订单；包括未发货仅退款，以订单现有售后状态跟踪，不按退款完成月混算。</p>

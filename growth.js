@@ -481,27 +481,46 @@ function afterSales(s) {
     table(['品类','支付订单','未发货仅退款','发货后仅退款','退货退款','退款率','已发货订单','退货率'],rows)+
     '<p class="growth-note">退款率从已付款订单计算，退货率从已发货订单计算。上表为按付款月份统计这批订单的售后，另有按发货月份统计的退货表。模拟售后跟踪每笔订单支付后 30 天。</p>');
 }
-function shippingCohort() {
-  const dims=dimensions(), months=new Set(currentMonths());
-  const orders=[...data.values()].flatMap(m=>m.orders).filter(o=>o[8]&&months.has(o[8].slice(0,7))&&matches(o,2,dims));
-  const groups=[...months].map(m=>{
-    const rows=orders.filter(o=>o[8].startsWith(m));
-    const r=sum(rows,o=>Number(o[7]===3));
-    return [m,fmt(rows.length),fmt(r),pct(ratio(r,rows.length))];
+// 售后日期视角只改变归集日期，不改变订单售后状态或分母。
+function aftersalesMonthRows(dateIndex) {
+  const groups=new Map(),dims=dimensions();
+  for(const month of data.values()) for(const o of month.orders) {
+    if(!o[dateIndex]||!matches(o,2,dims))continue;
+    const key=o[dateIndex].slice(0,7);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(o);
+  }
+  return groups;
+}
+function shippingCohortRows() {
+  const groups=aftersalesMonthRows(8);
+  const metrics=m=>{
+    const orders=groups.get(m)||[],shipped=orders.length;
+    const shippedOnly=sum(orders,o=>Number(o[7]===2)),returns=sum(orders,o=>Number(o[7]===3));
+    return {shipped,shippedOnly,returns,refundRate:ratio(shippedOnly+returns,shipped),returnRate:ratio(returns,shipped)};
+  };
+  return currentMonths().map(month=>{
+    const current=metrics(month),dt=new Date(month+'-01T00:00:00Z');
+    const previousMonth=new Date(Date.UTC(dt.getUTCFullYear(),dt.getUTCMonth()-1,1)).toISOString().slice(0,7);
+    const previousYear=String(dt.getUTCFullYear()-1)+month.slice(4);
+    const change=key=>{
+      const baseline=metrics(key);
+      return current.returnRate==null||baseline.returnRate==null?null:current.returnRate-baseline.returnRate;
+    };
+    return {month,...current,mom:change(previousMonth),yoy:change(previousYear)};
   });
-  return panel('按发货月看退货率',table(['发货月','已发货订单','完成退货退款','退货率'],groups)+
-    '<p class="growth-note">订单来源为 24 个月案例，发货月按实际发货日期归集。首月没有纳入区间前支付订单。</p>');
+}
+function shippingCohort() {
+  const rows=shippingCohortRows().map(r=>[r.month,fmt(r.shipped),fmt(r.shippedOnly),fmt(r.returns),pct(r.refundRate),pct(r.returnRate),diagnosticBadge(r.mom,'refund',true),diagnosticBadge(r.yoy,'refund',true)]);
+  return table(['发货月份','已发货订单数','发货后仅退款','退货退款','发货队列退款率','退货率','退货率环比（百分点）','退货率同比（百分点）'],rows)+
+    '<div class="aftersales-definition"><p><strong>同一批发货订单：</strong>发货队列退款率 =（发货后仅退款订单数 + 退货退款订单数）÷ 已发货订单数；退货率 = 退货退款订单数 ÷ 已发货订单数。未发货仅退款不属于发货队列。</p><p>环比对比上个发货月，同比对比上年同一发货月；沿用相同渠道、品类与车型筛选，基线可在所选展示月份之外。任一期无发货订单则不计算变化。</p><p>按发货日期归集这批订单后续的售后成功状态，并非退款完成当月的退款率。模拟售后观察范围为支付后 30 天，不是发货后 30 天；不据此宣称队列已满统一的发货后观察窗。订单来源限于 2022.10–2024.09 支付样本，未包含区间前支付订单。</p></div>';
 }
 function refundCalendar() {
-  const counts=new Map(currentMonths().map(m=>[m,0]));
-  const dims=dimensions();
-  for(const month of data.values()) for(const order of month.orders) {
-    if(!order[9] || !matches(order,2,dims)) continue;
-    const key=order[9].slice(0,7);
-    if(counts.has(key)) counts.set(key,counts.get(key)+1);
-  }
-  return panel('按退款完成月 · 笔数',table(['退款完成月','完成退款笔数'],[...counts].map(([m,n])=>[m,fmt(n)]))+
-    '<p class="growth-note">含前月支付、本月完成退款的订单。按完成日归集，样本区间前的订单未纳入。</p>');
+  const groups=aftersalesMonthRows(9);
+  return table(['退款完成月份','未发货仅退款','发货后仅退款','退货退款','完成退款总笔数'],currentMonths().map(m=>{
+    const orders=groups.get(m)||[],counts=[1,2,3].map(t=>sum(orders,o=>Number(o[7]===t)));
+    return [m,...counts.map(fmt),fmt(sum(counts,n=>n))];
+  }))+'<p class="growth-note">按退款完成日期统计成功退款事件，含前月支付、本月完成退款的订单；不以本月支付或本月发货订单作分母，因此本表只展示笔数。仅包含案例支付样本，不包含样本区间前的订单。</p>';
 }
 function anomalies(s) {
   const monthly=refundComparisons('month'),yearly=refundComparisons('year');
@@ -512,13 +531,17 @@ function anomalies(s) {
     const y=yearly[i];
     const gm=x=>x.available?ratio(x.b.gmv-x.a.gmv,x.a.gmv):null;
     const clues=[gm(m)!=null&&gm(m)<-.1?'GMV 环比跌幅超 10%':'',m.delta>=.015?'退款率环比升 ≥1.50 个百分点':''].filter(Boolean);
-    return [m.m,money(m.b.gmv),diagnosticPct(gm(m)),diagnosticPct(gm(y)),pct(m.b.refundRate),refundPp(m.delta),refundPp(y.delta),
+    return [m.m,money(m.b.gmv),diagnosticBadge(gm(m)),diagnosticBadge(gm(y)),pct(m.b.refundRate),diagnosticBadge(m.delta,'refund',true),diagnosticBadge(y.delta,'refund',true),
       clues.join('；')||'未触发演示阈值',`<button class="linkbtn" data-refund-month="${m.m}">查看诊断</button>`];
   });
   return diagnosticOverview(monthly,yearly)+gmvDiagnosis(c,monthly,yearly)+refundWorkspace(changes,true)+
     panel('月份信号清单 · 环比与同比并看',table(['月份','支付 GMV','GMV 环比','GMV 同比','退款率','退款率环比（百分点）','退款率同比（百分点）','排查线索','下一步'],rows)+
-      '<p class="growth-note">环比 GMV 下跌超过 10%、退款率上升至少 1.50 个百分点为既有演示排查阈值，不是已确认的业务故障。同比作为背景核验，不套用新的告警阈值。— 表示基线缺失或分母为 0。</p>')+
-    panel('售后明细核验 · 按统计日期区分',`<div class="diagnostic-evidence"><p>上方诊断月份为 ${c.m}；下列明细沿用全局日期筛选 ${selectedPeriod()[0]} 至 ${selectedPeriod()[1]} 及维度筛选，可能包含多个月，不是上方单月的直接加总。三张表分别按支付、退款完成和发货日期归集，不能把数量相加。</p><details><summary>支付订单队列 · 核对退款类型与品类结构</summary><p class="growth-note">按当前支付日期筛选，包含这批订单后续的退款成功状态。</p>${afterSales(s)}</details><details><summary>退款完成月份 · 核对本月实际完成的退款事件</summary><p class="growth-note">按退款完成日归集，可能包含前月支付订单；用于核查事件时点，不用来计算上面的支付队列退款率。</p>${refundCalendar()}</details><details><summary>发货月份队列 · 核对退货退款比例</summary><p class="growth-note">按发货日归集，分母为已发货订单，与全部支付订单退款率不同。</p>${shippingCohort()}</details></div>`);
+      '<p class="growth-note">绿色表示改善（GMV 上升、退款率下降），红色表示承压（GMV 下降、退款率上升）；箭头表示数值方向，灰色表示持平或无法比较。环比 GMV 下跌超过 10%、退款率上升至少 1.50 个百分点为既有演示排查阈值，不是已确认的业务故障。同比作为背景核验，不套用新的告警阈值。— 表示基线缺失或分母为 0。</p>')+
+    panel('售后核验 · 事件月份与订单队列',`<div class="aftersales-workspace"><p class="growth-note">上方诊断月份为 ${c.m}；下列明细沿用全局日期筛选 ${selectedPeriod()[0]} 至 ${selectedPeriod()[1]} 及维度筛选。明细可能涵盖多个月，不是上方单月的直接加总。快捷活动日期在此按所属月份展示完整自然月，支付队列明细仍按所选支付日段筛选。</p>
+      <div class="aftersales-basis"><strong>两张表的“月份”不是同一含义</strong><p>例如：同一笔订单 6 月发货、7 月完成退货退款。在“退款完成月份”表计入 7 月退款笔数；在“发货月份队列”表计入 6 月已发货订单及其后续退货退款。两表从不同角度观察同一订单，数量不能相加，也不能用 7 月退款笔数直接除以 7 月发货订单数。</p></div>
+      <section class="aftersales-view"><h3>退款发生情况 · 按退款完成月份</h3><p class="growth-note">回答：这个月实际完成了多少笔退款？</p>${refundCalendar()}</section>
+      <section class="aftersales-view"><h3>发货订单售后表现 · 按发货月份队列</h3><p class="growth-note">回答：这个月发货的这批订单，后来有多少发生退款或退货？</p>${shippingCohort()}</section>
+      <details class="aftersales-payment"><summary>支付订单队列 · 核对退款类型与品类结构</summary><p class="growth-note">按所选支付日期归集，退款率分母为同批支付订单；与上面的发货队列分母不同。</p>${afterSales(s)}</details></div>`);
 }
 function touchAttribution(pair) {
   const periods=pair.map(touchAttributionTotals);

@@ -685,3 +685,21 @@ main > .notice { margin-bottom:14px; }
   .diagnostic-overview .btn { flex:1; }
   .diagnostic-gmv .bar-row { grid-template-columns:4.5em minmax(0,1fr) 8em; gap:6px; font-size:12px; }
 }
+
+/* 05：业务方向变化标签与售后双视角，限定专属类名避免影响其他模块。 */
+.diagnostic-change {display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:5px;font-size:13px;font-weight:650;line-height:1.5;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.diagnostic-change.is-good {color:#17614f;background:#e6f3ec;}
+.diagnostic-change.is-bad {color:#a13f39;background:#fff0ed;}
+.diagnostic-change.is-neutral {color:#63748a;background:#eef2f6;}
+.diagnostic-signals p {line-height:2.2;}
+.aftersales-basis {padding:12px 16px;border-left:3px solid #537fa7;background:#f0f6fb;border-radius:4px;line-height:1.7;}
+.aftersales-basis p {margin:6px 0 0;}
+.aftersales-view {padding:18px 0;border-bottom:1px solid #dfe8f1;min-width:0;}
+.aftersales-view h3 {margin:0 0 8px;font-size:16px;}
+.aftersales-definition {font-size:13px;color:#536982;line-height:1.7;}
+.aftersales-definition p {margin:8px 0;}
+.aftersales-payment {margin-top:16px;}
+.aftersales-payment > summary {cursor:pointer;font-weight:650;padding:10px;background:#f4f8fc;border:1px solid #dfe8f1;border-radius:5px;}
+.aftersales-payment .panel {box-shadow:none;border:0;padding:12px 0;margin:0;}
+.aftersales-workspace .tbl {font-variant-numeric:tabular-nums;}
+@media(max-width:640px){.aftersales-basis {padding:10px 12px;}.diagnostic-change {font-size:12px;padding:2px 6px;}}
