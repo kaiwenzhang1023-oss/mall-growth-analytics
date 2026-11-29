@@ -512,7 +512,7 @@ function anomalies(s) {
     const y=yearly[i];
     const gm=x=>x.available?ratio(x.b.gmv-x.a.gmv,x.a.gmv):null;
     const clues=[gm(m)!=null&&gm(m)<-.1?'GMV 环比跌幅超 10%':'',m.delta>=.015?'退款率环比升 ≥1.50 个百分点':''].filter(Boolean);
-    return [m.m,money(m.b.gmv),pct(gm(m)),pct(gm(y)),pct(m.b.refundRate),refundPp(m.delta),refundPp(y.delta),
+    return [m.m,money(m.b.gmv),diagnosticPct(gm(m)),diagnosticPct(gm(y)),pct(m.b.refundRate),refundPp(m.delta),refundPp(y.delta),
       clues.join('；')||'未触发演示阈值',`<button class="linkbtn" data-refund-month="${m.m}">查看诊断</button>`];
   });
   return diagnosticOverview(monthly,yearly)+gmvDiagnosis(c,monthly,yearly)+refundWorkspace(changes,true)+
