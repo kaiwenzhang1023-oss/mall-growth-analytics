@@ -518,7 +518,7 @@ function anomalies(s) {
   return diagnosticOverview(monthly,yearly)+gmvDiagnosis(c,monthly,yearly)+refundWorkspace(changes,true)+
     panel('月份信号清单 · 环比与同比并看',table(['月份','支付 GMV','GMV 环比','GMV 同比','退款率','退款率环比（百分点）','退款率同比（百分点）','排查线索','下一步'],rows)+
       '<p class="growth-note">环比 GMV 下跌超过 10%、退款率上升至少 1.50 个百分点为既有演示排查阈值，不是已确认的业务故障。同比作为背景核验，不套用新的告警阈值。— 表示基线缺失或分母为 0。</p>')+
-    panel('售后明细核验 · 按统计日期区分',`<div class="diagnostic-evidence"><p>先完成上述变化诊断，再按需要展开订单队列与售后事件明细；三张表的时间基准不同，不能把数量直接相加。</p><details><summary>支付订单队列 · 核对退款类型与品类结构</summary><p class="growth-note">按当前支付日期筛选，包含这批订单后续的退款成功状态。</p>${afterSales(s)}</details><details><summary>退款完成月份 · 核对本月实际完成的退款事件</summary><p class="growth-note">按退款完成日归集，可能包含前月支付订单；用于核查事件时点，不用来计算上面的支付队列退款率。</p>${refundCalendar()}</details><details><summary>发货月份队列 · 核对退货退款比例</summary><p class="growth-note">按发货日归集，分母为已发货订单，与全部支付订单退款率不同。</p>${shippingCohort()}</details></div>`);
+    panel('售后明细核验 · 按统计日期区分',`<div class="diagnostic-evidence"><p>上方诊断月份为 ${c.m}；下列明细沿用全局日期筛选 ${selectedPeriod()[0]} 至 ${selectedPeriod()[1]} 及维度筛选，可能包含多个月，不是上方单月的直接加总。三张表分别按支付、退款完成和发货日期归集，不能把数量相加。</p><details><summary>支付订单队列 · 核对退款类型与品类结构</summary><p class="growth-note">按当前支付日期筛选，包含这批订单后续的退款成功状态。</p>${afterSales(s)}</details><details><summary>退款完成月份 · 核对本月实际完成的退款事件</summary><p class="growth-note">按退款完成日归集，可能包含前月支付订单；用于核查事件时点，不用来计算上面的支付队列退款率。</p>${refundCalendar()}</details><details><summary>发货月份队列 · 核对退货退款比例</summary><p class="growth-note">按发货日归集，分母为已发货订单，与全部支付订单退款率不同。</p>${shippingCohort()}</details></div>`);
 }
 function touchAttribution(pair) {
   const periods=pair.map(touchAttributionTotals);
