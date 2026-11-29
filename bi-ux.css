@@ -297,3 +297,273 @@ main > .notice { margin-bottom:14px; }
 .experiment-release-checks ul { margin:6px 0; padding-inline-start:20px; }
 .experiment-slice-summary p { margin:5px 0 0; }
 .experiment-slices label:has([data-experiment-slice="channel"]) { flex-basis:220px; max-width:270px; }
+
+/* SKU 商品经营四象限升级：坐标、目标线、分类、TOP SKU 与动态结论 */
+.product-quadrants .sku-chart-wrap {
+  width:100%;
+  overflow-x:auto;
+  margin:8px 0 14px;
+  border:1px solid #e6edf3;
+  border-radius:10px;
+  background:#fbfcfe
+}
+.product-quadrants .sku-scatter {
+  display:block;
+  width:100%;
+  min-width:660px;
+  max-width:980px;
+  height:auto;
+  margin:0 auto;
+  background:#fbfcfe
+}
+.product-quadrants .sku-scatter text {
+  font-family:inherit;
+  font-size:12px;
+  fill:#53677d;
+  font-variant-numeric:tabular-nums
+}
+.product-quadrants .sku-scatter .sku-axis-title {
+  font-size:14px;
+  font-weight:700;
+  fill:#263f59
+}
+.product-quadrants .sku-scatter .sku-quadrant-label text {
+  font-size:12px;
+  font-weight:750
+}
+.product-quadrants .sku-point {
+  stroke:#fff;
+  stroke-width:1.5;
+  opacity:.9;
+  cursor:help;
+  transition:r .12s ease,opacity .12s ease
+}
+.product-quadrants .sku-point-group:hover .sku-point,.product-quadrants .sku-point-group:focus .sku-point {
+  r:7;
+  opacity:1;
+  stroke:#1e344a;
+  stroke-width:2.2;
+  outline:none
+}
+.product-quadrants .quadrant-intro {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px 18px;
+  flex-wrap:wrap;
+  margin:2px 0 8px
+}
+.product-quadrants .quadrant-intro>p {
+  margin:0;
+  color:#526277;
+  font-size:13px;
+  line-height:1.7
+}
+.product-quadrants .quadrant-targets {
+  display:flex;
+  gap:8px 16px;
+  flex-wrap:wrap;
+  font-size:12px;
+  color:#526277
+}
+.product-quadrants .quadrant-targets>span {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  white-space:nowrap
+}
+.product-quadrants .target-line {
+  display:inline-block;
+  width:22px;
+  height:0;
+  border-top:2px dashed #536f8d
+}
+.product-quadrants .target-line-y {
+  border-top-style:solid;
+  border-color:#087767
+}
+.product-quadrants .quadrant-legend {
+  display:flex;
+  gap:8px 16px;
+  flex-wrap:wrap;
+  margin:8px 0 15px;
+  font-size:12px;
+  color:#526277
+}
+.product-quadrants .quadrant-legend>span {
+  display:inline-flex;
+  align-items:center;
+  gap:6px
+}
+.product-quadrants .quadrant-legend i {
+  display:inline-block;
+  width:9px;
+  height:9px;
+  border-radius:50%
+}
+.product-quadrants .quadrant-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+  background:transparent;
+  border:0;
+  margin:12px 0 16px
+}
+.product-quadrants .quadrant-card {
+  min-width:0;
+  padding:13px 14px;
+  border:1px solid #e1e8ef;
+  border-left:4px solid var(--quadrant-color);
+  border-radius:9px;
+  background:#fff
+}
+.product-quadrants .quadrant-card-head {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap
+}
+.product-quadrants .quadrant-card-head strong {
+  font-size:14px;
+  color:#263f59
+}
+.product-quadrants .quadrant-card-head>span {
+  font-size:12px;
+  color:#718095;
+  font-variant-numeric:tabular-nums
+}
+.product-quadrants .quadrant-card-meta {
+  margin-top:7px;
+  font-size:12px;
+  color:#65768a
+}
+.product-quadrants .quadrant-card-meta strong {
+  font-size:15px;
+  color:#263f59;
+  font-variant-numeric:tabular-nums
+}
+.product-quadrants .sku-top-list {
+  display:grid;
+  grid-template-columns:1fr;
+  gap:5px;
+  margin-top:10px;
+  padding-top:9px;
+  border-top:1px solid #edf1f5
+}
+.product-quadrants .sku-top-label {
+  font-size:12px;
+  font-weight:750;
+  letter-spacing:.04em;
+  color:#526277
+}
+.product-quadrants .sku-top-item {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  font-size:12px;
+  color:#53677d
+}
+.product-quadrants .sku-top-item strong {
+  font-size:13px;
+  font-weight:750;
+  color:#203c58;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap
+}
+.product-quadrants .sku-top-empty {
+  font-size:12px;
+  color:#526277
+}
+.product-quadrants .quadrant-conclusions {
+  margin:18px 0 10px;
+  padding:16px;
+  border:1px solid #dce6ef;
+  border-radius:10px;
+  background:#f7fafc
+}
+.product-quadrants .quadrant-conclusions h3 {
+  margin:0 0 12px;
+  color:#263f59;
+  font-size:15px
+}
+.product-quadrants .quadrant-insight-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:9px
+}
+.product-quadrants .quadrant-insight {
+  min-width:0;
+  padding:11px 12px;
+  border:1px solid #e4ebf2;
+  border-radius:8px;
+  background:#fff
+}
+.product-quadrants .quadrant-insight>strong {
+  font-size:12px;
+  color:#315d8a
+}
+.product-quadrants .quadrant-insight p {
+  margin:6px 0 0;
+  font-size:12px;
+  line-height:1.8;
+  color:#53677d
+}
+.product-quadrants .quadrant-insight p strong {
+  color:#263f59
+}
+.product-quadrants .quadrant-method-note {
+  margin-top:12px;
+  font-size:12px;
+  line-height:1.8
+}
+@media(max-width:700px){
+.product-quadrants .quadrant-grid,.product-quadrants .quadrant-insight-grid {
+  grid-template-columns:1fr
+}
+.product-quadrants .quadrant-intro {
+  display:block
+}
+.product-quadrants .quadrant-targets {
+  margin-top:7px
+}
+}
+
+/* 悬停或聚焦即显 SKU 明细，浮层在图表内翻转以避免遮挡。 */
+.product-quadrants .sku-point-group {
+  outline:none;
+}
+.product-quadrants .sku-point-tooltip {
+  visibility:hidden;
+   pointer-events:none;
+}
+.product-quadrants .sku-point-group:hover .sku-point-tooltip,
+.product-quadrants .sku-point-group:focus .sku-point-tooltip {
+  visibility:visible;
+}
+.product-quadrants .sku-point-tooltip rect {
+  fill:#fff;
+   stroke:#8098ad;
+}
+.product-quadrants .sku-point-tooltip text {
+  fill:#203c58;
+   font-size:13px;
+}
+.product-quadrants .sku-scatter:has(.sku-point-group:hover) .sku-point-group:not(:hover) .sku-point,
+.product-quadrants .sku-scatter:has(.sku-point-group:focus) .sku-point-group:not(:focus) .sku-point {
+  opacity:.12;
+}
+.product-quadrants .quadrant-intro,.product-quadrants .quadrant-card,.product-quadrants .quadrant-insight {
+  overflow-wrap:anywhere;
+}
+@media (prefers-reduced-motion:reduce) {
+.product-quadrants .sku-point {
+  transition:none;
+}
+}
+
+.product-quadrants .quadrant-chart-hint { display:none; }
+@media (max-width:700px) {
+  .product-quadrants .quadrant-chart-hint { display:block; font-size:13px; color:#526277; }
+}

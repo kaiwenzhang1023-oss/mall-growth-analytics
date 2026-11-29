@@ -67,26 +67,162 @@ function productQuadrants(orders) {
   for(const o of orders) {
     const item=bySku.get(o[5])||{gmv:0,profit:0,net:0};
     const x=orderEconomics(o);
-    item.gmv+=o[6];item.profit+=x.profit;item.net+=x.net;bySku.set(o[5],item);
+    item.gmv+=o[6];
+    item.profit+=x.profit;
+    item.net+=x.net;
+    bySku.set(o[5],item);
   }
   const items=[...bySku].filter(([,v])=>v.net>0).map(([id,v])=>({id,...v,margin:v.profit/v.net}));
-  if(!items.length)return '<p>当前筛选没有可比较的净销售商品。</p>';
-  // 演示目标为月均 ¥7,500、净毛利率 35%，随所选时间长度换算销售目标。
+  if(!items.length)return '<div class="product-quadrants"><p role="status">当前筛选没有实付净销售额大于 0 的 SKU，请调整日期或筛选条件。</p></div>';
+
   const [from,to]=selectedPeriod();
-  const midSales=750000*(day(to)-day(from)+1)/30.4375,midMargin=.35;
-  const groups=['明星爆品','金牛引流品','高利潜力品','滞销清仓品'].map(name=>({name,items:[]}));
-  for(const item of items)groups[(item.gmv<midSales?2:0)+(item.margin<midMargin?1:0)].items.push(item);
-  const xMin=0,xMax=Math.max(midSales*1.1,...items.map(x=>x.gmv));
-  const yMin=Math.min(midMargin-.05,...items.map(x=>x.margin)),yMax=Math.max(midMargin+.05,...items.map(x=>x.margin));
-  const x=value=>24+352*(value-xMin)/Math.max(1,xMax-xMin);
-  const y=value=>152-130*(value-yMin)/Math.max(.0001,yMax-yMin);
-  const scatter=`<svg class="sku-scatter" viewBox="0 0 400 170" role="img" aria-label="横轴 GMV，纵轴模拟净毛利率，分界为模拟经营目标">
-    <path d="M24 22V152H376" fill="none" stroke="#8196af"/>
-    <path d="M${x(midSales)} 22V152 M24 ${y(midMargin)}H376" fill="none" stroke="#8196af" stroke-dasharray="4 4"/>
-    ${items.map(item=>`<circle cx="${x(item.gmv)}" cy="${y(item.margin)}" r="3" fill="${item.gmv>=midSales?'#315d8a':'#087767'}"><title>SKU ${item.id} · ${money(item.gmv)} · 毛利率 ${pct(item.margin)}</title></circle>`).join('')}
-  </svg>`;
-  return '<p class="growth-note">横轴目标为月均 GMV ¥7,500，按所选天数折算为 '+money(midSales)+'。纵轴目标为模拟净毛利率 '+pct(midMargin)+'。目标为演示假设，各组由实际模拟明细计算。仅纳入净销售额为正的商品；低销低毛利组仍需结合库存周转确认清仓。</p>'+
-    scatter+'<div class="quadrant-grid">'+[2,0,3,1].map(i=>{const g=groups[i];return '<section><strong>'+g.name+' · '+fmt(g.items.length)+' 款</strong><p>'+g.items.sort((a,b)=>b.gmv-a.gmv).slice(0,3).map(x=>'SKU '+x.id+' '+money(x.gmv)).join(' · ')+'</p></section>';}).join('')+'</div>';
+  const selectedDays=day(to)-day(from)+1;
+  const monthlyTarget=750000;
+  const gmvTarget=monthlyTarget*selectedDays/30.4375;
+  const marginTarget=.35;
+  const groups=[
+    {name:'明星爆品',short:'明星爆品',color:'#315d8a',items:[]},
+    {name:'高销售低毛利品',short:'高销低毛利',color:'#b77932',items:[]},
+    {name:'高毛利潜力品',short:'高毛利潜力',color:'#087767',items:[]},
+    {name:'低销售低毛利待评估商品',short:'低销低毛利',color:'#7b8795',items:[]}
+  ];
+  for(const item of items) {
+    const index=(item.gmv<gmvTarget?2:0)+(item.margin<marginTarget?1:0);
+    groups[index].items.push(item);
+  }
+
+  const moneyInteger=cents=>'¥'+new Intl.NumberFormat('zh-CN',{maximumFractionDigits:0}).format(Math.round(cents/100));
+  const compactMoney=cents=>{
+    const yuan=Math.round(cents/100);
+    if(yuan>=100000000)return '¥'+(yuan/100000000).toFixed(1)+'亿';
+    if(yuan>=10000)return '¥'+new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2}).format(yuan/10000)+'万';
+    return '¥'+new Intl.NumberFormat('zh-CN',{maximumFractionDigits:0}).format(yuan);
+  };
+  const niceStep=raw=>{
+    const power=Math.pow(10,Math.floor(Math.log10(Math.max(raw,1e-8))));
+    const normalized=raw/power;
+    return (normalized<=1?1:normalized<=2?2:normalized<=5?5:10)*power;
+  };
+  const totalGmv=items.reduce((n,x)=>n+x.gmv,0);
+  const totalSku=items.length;
+  groups.forEach(group=>{
+    group.gmv=group.items.reduce((n,x)=>n+x.gmv,0);
+    group.net=group.items.reduce((n,x)=>n+x.net,0);
+    group.profit=group.items.reduce((n,x)=>n+x.profit,0);
+    group.count=group.items.length;
+    group.skuShare=ratio(group.count,totalSku)||0;
+    group.gmvShare=ratio(group.gmv,totalGmv)||0;
+    group.margin=ratio(group.profit,group.net);
+  });
+
+  const maxItemGmv=Math.max(...items.map(x=>x.gmv));
+  const xMaxRaw=Math.max(gmvTarget*1.12,maxItemGmv*1.04);
+  const xStep=niceStep(xMaxRaw/5);
+  const xMax=Math.ceil(xMaxRaw/xStep)*xStep;
+  const xTicks=Array.from({length:Math.round(xMax/xStep)+1},(_,i)=>i*xStep);
+  const minMargin=Math.min(...items.map(x=>x.margin),marginTarget-.05,0);
+  const maxMargin=Math.max(...items.map(x=>x.margin),marginTarget+.05);
+  const yStep=niceStep(Math.max(maxMargin-minMargin,.1)/5);
+  const yMin=Math.floor(minMargin/yStep)*yStep;
+  let yMax=Math.ceil(maxMargin/yStep)*yStep;
+  if(yMax<=yMin)yMax=yMin+yStep;
+  const yTicks=Array.from({length:Math.round((yMax-yMin)/yStep)+1},(_,i)=>yMin+i*yStep);
+
+  const width=820,height=520;
+  const plotLeft=92,plotRight=790,plotTop=54,plotBottom=412;
+  const plotWidth=plotRight-plotLeft,plotHeight=plotBottom-plotTop;
+  const x=value=>plotLeft+plotWidth*value/xMax;
+  const y=value=>plotBottom-plotHeight*(value-yMin)/(yMax-yMin);
+  const xCut=x(gmvTarget),yCut=y(marginTarget);
+  const xGrid=xTicks.map(value=>{
+    const px=x(value);
+    return '<line x1="'+px+'" y1="'+plotTop+'" x2="'+px+'" y2="'+plotBottom+'" stroke="#e4ebf2"/>'+
+      '<text x="'+px+'" y="'+(plotBottom+23)+'" text-anchor="middle">'+compactMoney(value)+'</text>';
+  }).join('');
+  const yGrid=yTicks.map(value=>{
+    const py=y(value);
+    return '<line x1="'+plotLeft+'" y1="'+py+'" x2="'+plotRight+'" y2="'+py+'" stroke="#e4ebf2"/>'+
+      '<text x="'+(plotLeft-12)+'" y="'+(py+4)+'" text-anchor="end">'+Math.round(value*100)+'%</text>';
+  }).join('');
+
+  const quadrantBackgrounds=[
+    '<rect x="'+plotLeft+'" y="'+plotTop+'" width="'+(xCut-plotLeft)+'" height="'+(yCut-plotTop)+'" fill="#eaf4f1"/>',
+    '<rect x="'+xCut+'" y="'+plotTop+'" width="'+(plotRight-xCut)+'" height="'+(yCut-plotTop)+'" fill="#edf3f9"/>',
+    '<rect x="'+plotLeft+'" y="'+yCut+'" width="'+(xCut-plotLeft)+'" height="'+(plotBottom-yCut)+'" fill="#f1f3f5"/>',
+    '<rect x="'+xCut+'" y="'+yCut+'" width="'+(plotRight-xCut)+'" height="'+(plotBottom-yCut)+'" fill="#fbf3e9"/>'
+  ].join('');
+
+  const labelFor=(group,cx,cy)=>{
+    const labelWidth=group.short.length*14+18;
+    const labelX=Math.max(plotLeft+4,Math.min(plotRight-labelWidth-4,cx-labelWidth/2));
+    return '<g class="sku-quadrant-label"><rect x="'+labelX+'" y="'+(cy-17)+'" width="'+labelWidth+'" height="24" rx="6" fill="#ffffff" fill-opacity=".88" stroke="'+group.color+'" stroke-opacity=".35"/>'+
+      '<text x="'+(labelX+labelWidth/2)+'" y="'+(cy-1)+'" text-anchor="middle" fill="'+group.color+'">'+group.short+'</text></g>';
+  };
+  const quadrantLabels=[
+    labelFor(groups[2],(plotLeft+xCut)/2,plotTop+28),
+    labelFor(groups[0],(xCut+plotRight)/2,plotTop+28),
+    labelFor(groups[3],(plotLeft+xCut)/2,plotBottom-8),
+    labelFor(groups[1],(xCut+plotRight)/2,plotBottom-8)
+  ].join('');
+
+  const pointMarkup=items.map(item=>{
+    const index=(item.gmv<gmvTarget?2:0)+(item.margin<marginTarget?1:0);
+    const group=groups[index];
+    const px=x(item.gmv),py=y(item.margin);
+    const tooltip='SKU '+item.id+'｜GMV '+money(item.gmv)+'｜模拟净毛利 '+money(item.profit)+'｜模拟净毛利率 '+pct(item.margin)+'｜'+group.name;
+    const tooltipWidth=260,tooltipHeight=108;
+    const tooltipX=Math.max(plotLeft,Math.min(plotRight-tooltipWidth,px+10));
+    const tooltipY=Math.max(plotTop,Math.min(plotBottom-tooltipHeight,py-tooltipHeight-10));
+    const lines=['SKU '+item.id+' · '+group.name,'GMV '+money(item.gmv),'模拟净毛利 '+money(item.profit),'模拟净毛利率 '+pct(item.margin)];
+    return `<g class="sku-point-group" tabindex="0" role="img" aria-label="${escapeHtml(tooltip)}" data-sku="${item.id}" data-group="${index}" data-gmv="${item.gmv}" data-profit="${item.profit}" data-net="${item.net}">
+      <circle class="sku-point" cx="${px}" cy="${py}" r="5" fill="${group.color}"/>
+      <g class="sku-point-tooltip" aria-hidden="true" transform="translate(${tooltipX} ${tooltipY})">
+        <rect width="${tooltipWidth}" height="${tooltipHeight}" rx="6"/>
+        ${lines.map((line,i)=>`<text x="10" y="${22+i*24}">${escapeHtml(line)}</text>`).join('')}
+      </g>
+    </g>`;
+  }).join('');
+
+  const scatter='<div class="sku-chart-wrap"><svg class="sku-scatter" viewBox="0 0 '+width+' '+height+'" data-gmv-target="'+gmvTarget+'" data-margin-target="'+marginTarget+'" role="group" aria-label="SKU 商品四象限散点图。横轴为 GMV，纵轴为模拟净毛利率。竖线为动态 GMV 目标，横线为 35% 毛利率目标。">'+
+    quadrantBackgrounds+xGrid+yGrid+
+    '<path d="M'+plotLeft+' '+plotTop+'V'+plotBottom+'H'+plotRight+'" fill="none" stroke="#71849a" stroke-width="1.5"/>'+
+    '<path class="sku-gmv-target" d="M'+xCut+' '+plotTop+'V'+plotBottom+'" fill="none" stroke="#536f8d" stroke-width="2" stroke-dasharray="7 5"/>'+
+    '<path class="sku-margin-target" d="M'+plotLeft+' '+yCut+'H'+plotRight+'" fill="none" stroke="#087767" stroke-width="2"/>'+
+    quadrantLabels+pointMarkup+
+    '<text class="sku-axis-title" x="'+((plotLeft+plotRight)/2)+'" y="495" text-anchor="middle">GMV（元）</text>'+
+    '<text class="sku-axis-title" transform="translate(23 '+((plotTop+plotBottom)/2)+') rotate(-90)" text-anchor="middle">模拟净毛利率（%）</text>'+
+    '</svg></div>';
+
+  const displayGroups=[groups[2],groups[0],groups[3],groups[1]];
+  const groupCards=displayGroups.map(group=>{
+    const top=group.items.slice().sort((a,b)=>b.gmv-a.gmv||a.id-b.id).slice(0,3);
+    const topHtml=top.length?top.map(item=>'<span class="sku-top-item" data-sku="'+item.id+'" data-gmv="'+item.gmv+'"><span>SKU '+item.id+'</span><strong>'+moneyInteger(item.gmv)+'</strong></span>').join(''):'<span class="sku-top-empty">当前筛选下暂无商品</span>';
+    return '<section class="quadrant-card" data-group="'+groups.indexOf(group)+'" data-count="'+group.count+'" data-gmv="'+group.gmv+'" style="--quadrant-color:'+group.color+'">'+
+      '<div class="quadrant-card-head"><strong>'+group.name+'</strong><span>'+fmt(group.count)+' 款 · '+pct(group.skuShare)+'</span></div>'+
+      '<div class="quadrant-card-meta">GMV 合计 <strong>'+moneyInteger(group.gmv)+'</strong> · GMV 贡献 '+pct(group.gmvShare)+'</div>'+
+      '<div class="sku-top-list"><span class="sku-top-label">TOP 3 GMV SKU</span>'+topHtml+'</div></section>';
+  }).join('');
+
+  const maxCount=Math.max(...groups.map(group=>group.count));
+  const largestGroups=groups.filter(group=>group.count===maxCount);
+  const largest=largestGroups[0];
+  const potential=groups[2],lowMargin=groups[1],lowLow=groups[3],stars=groups[0];
+  const structure=largestGroups.map(group=>group.name+' '+fmt(group.count)+' 款、GMV 贡献 '+pct(group.gmvShare)).join('；');
+  const insightCards=[
+    ['商品结构',(largestGroups.length>1?'数量最多的象限并列为':'数量最多的象限为')+structure+'。占可比较 SKU 的 '+pct(largest.skuShare)+(largestGroups.length>1?'（每个象限）。':'。')],
+    ['增长机会',potential.count?'高毛利潜力品共 '+fmt(potential.count)+' 款，GMV '+moneyInteger(potential.gmv)+'，贡献 '+pct(potential.gmvShare)+'。可测试增加曝光、优化推荐排序和车型匹配，再复查支付转化与模拟净毛利。':'当前没有高毛利潜力品。可在其他象限逐 SKU 评估增长机会。'],
+    ['利润质量',lowMargin.count?'高销售低毛利品共 '+fmt(lowMargin.count)+' 款，GMV 贡献 '+pct(lowMargin.gmvShare)+'。建议核查采购成本、促销折扣及其他可归集成本。当前模拟净毛利仅包含现有成本与退款规则。':'当前没有高销售低毛利品。继续关注销售增长过程中的模拟净毛利率变化。'],
+    ['库存风险',lowLow.count?'低销售低毛利待评估商品共 '+fmt(lowLow.count)+' 款，占可比较 SKU 的 '+pct(lowLow.skuShare)+'。需结合库存周转、库龄和季节性需求进一步核查后再确定动作。':'当前没有低销售低毛利待评估商品。库存风险仍需结合周转、库龄和季节性需求核查。'],
+    ['核心商品',stars.count?'明星爆品共 '+fmt(stars.count)+' 款，GMV 贡献 '+pct(stars.gmvShare)+'。建议优先保障库存与履约，持续监控缺货、退款和模拟净毛利率。':'当前没有达到双目标的明星爆品。可对接近目标的 SKU 核查经营瓶颈。']
+  ].map(([title,text])=>'<section class="quadrant-insight"><strong>'+title+'</strong><p>'+text+'</p></section>').join('');
+
+  return '<div class="product-quadrants"><div class="quadrant-intro"><p>当前范围：'+from+' 至 '+to+' · 可比较商品 '+fmt(totalSku)+' 款。每个圆点代表一个 SKU；向右表示 GMV 越高，向上表示模拟净毛利率越高。</p>'+
+    '<div class="quadrant-targets"><span><i class="target-line target-line-x"></i>GMV 目标：'+moneyInteger(gmvTarget)+'</span><span><i class="target-line target-line-y"></i>模拟净毛利率目标：35%</span></div></div>'+
+    '<p class="quadrant-chart-hint">左右滑动图表可查看全部坐标，轻触圆点查看 SKU 指标。</p>'+scatter+
+    '<div class="quadrant-legend">'+displayGroups.map(group=>'<span><i style="background:'+group.color+'"></i>'+group.name+'</span>').join('')+'</div>'+
+    '<div class="quadrant-grid">'+groupCards+'</div>'+
+    '<section class="quadrant-conclusions"><h3>经营分析结论与建议</h3><div class="quadrant-insight-grid">'+insightCards+'</div></section>'+
+    '<p class="growth-note quadrant-method-note">口径说明：GMV 目标按月均 ¥7,500 × 所选日期天数 ÷ 30.4375 自动折算；车型、品类和入口筛选会改变参与统计的 SKU 及结论，不改变月均基准。模拟净毛利率 = 模拟净毛利 ÷ 实付净销售额，沿用项目现有模拟成本与退款处理逻辑。GMV 贡献占比的分母为实付净销售额大于 0 的可比较 SKU GMV 合计。TOP 3 按各象限内 SKU GMV 降序排列，金额四舍五入至元。四象限用于经营分层，清仓与调价需结合库存和成本证据评估。模拟净毛利不代表真实财务利润。</p></div>';
 }
 function salesBridge(a,b) {
   if(!a.paid||!b.paid||!a.visits||!b.visits)return [];
