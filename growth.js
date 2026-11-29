@@ -583,11 +583,20 @@ function casePage() {
 const recordFields=['evidence','action','kpi','benefit','owner','due'];
 const defaultRecordDraft={};
 const experimentRecordDraft={};
+const gmvRecordDrafts=new Map();
 const isExperimentRecord=()=>state.signal?.source==='04 · 策略实验';
-const currentRecordDraft=()=>isExperimentRecord()?experimentRecordDraft:defaultRecordDraft;
+function currentRecordDraft() {
+  if(isExperimentRecord())return experimentRecordDraft;
+  if(state.signal?.gmvContext) {
+    const key=JSON.stringify([state.signal.period,state.signal.scope,state.signal.gmvContext.comparisonBasis,state.signal.gmvContext.afterPeriod]);
+    if(!gmvRecordDrafts.has(key))gmvRecordDrafts.set(key,{});
+    return gmvRecordDrafts.get(key);
+  }
+  return defaultRecordDraft;
+}
 function decision() {
   const signal=state.signal?.evidence||'从经营异常诊断选择一个月，或记录主动分析。';
-  return actionLedger()+panel('从经营证据到复查计划',`<div class="bi-decision"><p>${signal}</p><p class="growth-note">证据归属：${state.signal?.period||state.signal?.source||'主动分析'}。请填写落地动作、验收指标和预期收益。</p><label>补充证据与待验证判断<textarea id="record-evidence" class="inputbox" rows="3"></textarea></label><label>后续动作<textarea id="record-action" class="inputbox" rows="3"></textarea></label><label>复查指标与标准<input id="record-kpi" class="inputbox" placeholder="例如退款率回到同品类基准以内"></label><label>预期收益<input id="record-benefit" class="inputbox" placeholder="例如减少约 20 笔退款，待复查验证"></label><div class="record-responsibility"><label>负责人<input id="record-owner" class="inputbox" placeholder="团队或角色"></label><label>复查日期<input id="record-due" class="inputbox" type="date"></label></div>${isExperimentRecord()?'<p class="growth-note">离线实验无实际投放日期，计划归入实验台账。</p>':'<label><input type="checkbox" id="record-mark"> 在经营趋势图标记这条行动</label>'}<button class="btn" id="save-action">加入行动台账</button> <button class="btn" id="copy-decision">生成决策记录</button> <button class="btn" id="copy-output" hidden>复制记录</button><p id="record-error" role="status"></p><pre id="record-output" style="white-space:pre-wrap" aria-live="polite"></pre></div>`);
+  return actionLedger()+panel('从经营证据到复查计划',`<div class="bi-decision"><p><strong>来源：${escapeHtml(state.signal?.source||'主动分析')}</strong></p><p>${escapeHtml(signal)}</p><p class="growth-note">证据归属：${state.signal?.period||state.signal?.source||'主动分析'}。请填写落地动作、验收指标和预期收益。</p><label>补充证据与待验证判断<textarea id="record-evidence" class="inputbox" rows="3"></textarea></label><label>后续动作<textarea id="record-action" class="inputbox" rows="3"></textarea></label><label>复查指标与标准<input id="record-kpi" class="inputbox" placeholder="${state.signal?.gmvContext?'例如核查下降环节的转化率，并监控支付 GMV 与退款率':'例如退款率回到同品类基准以内'}"></label><label>预期收益<input id="record-benefit" class="inputbox" placeholder="${state.signal?.gmvContext?'收益待验证，不直接以因素拆解金额代替':'例如减少约 20 笔退款，待复查验证'}"></label><div class="record-responsibility"><label>负责人<input id="record-owner" class="inputbox" placeholder="团队或角色"></label><label>复查日期<input id="record-due" class="inputbox" type="date"></label></div>${isExperimentRecord()?'<p class="growth-note">离线实验无实际投放日期，计划归入实验台账。</p>':'<label><input type="checkbox" id="record-mark"> 在经营趋势图标记这条行动</label>'}<button class="btn" id="save-action">加入行动台账</button> <button class="btn" id="copy-decision">生成决策记录</button> <button class="btn" id="copy-output" hidden>复制记录</button><p id="record-error" role="status"></p><pre id="record-output" style="white-space:pre-wrap" aria-live="polite"></pre></div>`);
 }
 function update() {
   closeMetricHelp();
@@ -630,16 +639,18 @@ function activate(target) {
     state.tab={'04':3,'05':4,'06':5}[record.source.slice(0,2)]??6;
     if(state.tab===4&&record.scope&&data.has(record.month)) {
       const months=[...data.keys()];
-      const savedPeriod=record.refundContext?.scopePeriod;
-      $('start').value=savedPeriod?savedPeriod[0].slice(0,7):months[Math.max(0,months.indexOf(record.month)-1)];
-      $('end').value=savedPeriod?savedPeriod[1].slice(0,7):record.month;
+      const diagnosticContext=record.gmvContext||record.refundContext;
+      const savedPeriod=diagnosticContext?.scopePeriod;
+      $('start').value=diagnosticContext?.displayMonths?.[0]||(savedPeriod?savedPeriod[0].slice(0,7):months[Math.max(0,months.indexOf(record.month)-1)]);
+      $('end').value=diagnosticContext?.displayMonths?.[1]||(savedPeriod?savedPeriod[1].slice(0,7):record.month);
       ['scene','car','cat'].forEach((id,i)=>{$(id).value=record.scope[i];});
       state.campaign=null;
       state.refundMonth=record.month;
-      state.diagnosticBasis=record.refundContext?.comparisonBasis||'month';
+      state.diagnosticBasis=diagnosticContext?.comparisonBasis||'month';
       history.pushState(null,'',moduleHash(state.tab));
       $('end').dispatchEvent(new Event('change'));
-      if(record.refundContext?.scopePeriod) {state.campaign=record.refundContext.scopePeriod;update();}
+      if(savedPeriod) {state.campaign=savedPeriod;update();}
+      document.querySelector(record.gmvContext?'.gmv-conclusion':'.refund-conclusion')?.scrollIntoView({block:'center'});
       return;
     }
   }
@@ -660,6 +671,11 @@ function activate(target) {
   else if(d.point!==undefined) state.point=Number(d.point);
   else if(d.diagnosticBasis) {state.diagnosticBasis=d.diagnosticBasis;}
   else if(d.refundMonth) {state.refundMonth=d.refundMonth;state.tab=4;}
+  else if(d.gmvSignal) {
+    const handoff=gmvHandoff(d.gmvSignal);
+    if(!handoff)return;
+    state.signal=handoff;state.tab=6;
+  }
   else if(d.signal) {
     const handoff=refundHandoff(d.signal,d.refundFacet,d.refundIndex);
     if(!handoff)return;
@@ -685,6 +701,7 @@ function activate(target) {
       actions.unshift({action:recordDraft.action,kpi:recordDraft.kpi,owner:recordDraft.owner||'待分配',due:recordDraft.due||'待定',
         source:state.signal?.source||'主动分析',evidence:[state.signal?.evidence,recordDraft.evidence].filter(Boolean).join(' · '),benefit:recordDraft.benefit,scope:state.signal?.scope,month:isExperimentRecord()?null:state.signal?.period||$('end').value,
         ...(state.signal?.refundContext?{refundContext:state.signal.refundContext}:{}),
+        ...(state.signal?.gmvContext?{gmvContext:state.signal.gmvContext}:{}),
         mark:Boolean($('record-mark')?.checked),status:actionStates[0]});
       saveActions();
       update();
@@ -712,7 +729,7 @@ function activate(target) {
   if(d.diagnosticBasis)document.querySelector(`[data-diagnostic-basis="${d.diagnosticBasis}"]`)?.focus({preventScroll:true});
   if(d.refundMonth)$('refund-month')?.scrollIntoView({block:'start',behavior:'smooth'});
   if(d.goodsTab)document.querySelector('.analysis-view-options [aria-pressed="true"]').focus({preventScroll:true});
-  if(d.experimentAction!==undefined) $('record-action').focus();
+  if(d.experimentAction!==undefined||d.gmvSignal||d.signal) $('record-action').focus();
   if(target.matches('button')&&(d.point!==undefined||d.metric||d.season)) {
     const key=d.point!==undefined?'point':d.metric?'metric':'season';
     document.querySelector(`button[data-${key}="${d[key]}"]`)?.focus({preventScroll:true});

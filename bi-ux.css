@@ -703,3 +703,10 @@ main > .notice { margin-bottom:14px; }
 .aftersales-payment .panel {box-shadow:none;border:0;padding:12px 0;margin:0;}
 .aftersales-workspace .tbl {font-variant-numeric:tabular-nums;}
 @media(max-width:640px){.aftersales-basis {padding:10px 12px;}.diagnostic-change {font-size:12px;padding:2px 6px;}}
+
+/* GMV 独立诊断闭环，与退款结论保持相同信息层级。 */
+.gmv-conclusion {margin:20px 0;padding:1px 16px 8px;border-left:3px solid #315d8a;background:#f5f8fc;line-height:1.7;}
+.gmv-conclusion h3 {font-size:16px;}
+.gmv-conclusion ul {padding-left:20px;margin:10px 0;}
+.gmv-conclusion li {margin:7px 0;}
+@media(max-width:640px){.gmv-conclusion {padding-inline:12px;}}

@@ -340,6 +340,52 @@ function diagnosticOverview(monthly,yearly) {
     <div class="diagnostic-signals"><section><h3>GMV · 当前月份</h3><strong>${money(c.b.gmv)}</strong><p>环比 ${change(c)}<br>同比 ${change(y)}</p></section><section><h3>支付订单 · 当前月份</h3><strong>${fmt(c.b.paid)} 笔</strong><p>上月 ${c.available?fmt(c.a.paid):'—'} 笔<br>上年同期 ${y.available?fmt(y.a.paid):'—'} 笔</p></section><section><h3>支付订单退款率</h3><strong>${pct(c.b.refundRate)}</strong><p>环比 ${diagnosticBadge(c.available?c.delta:null,'refund',true)}<br>同比 ${diagnosticBadge(y.available?y.delta:null,'refund',true)}</p></section></div>
     <p class="diagnostic-reading"><strong>阅读顺序：</strong>先结合环比与同比识别变化，再看 GMV 驱动因素和退款结构，最后核查订单与记录行动。两种基准各有用途，不把节后回落直接判成经营恶化。</p></div>`);
 }
+// GMV 与退款共用比较期间快照，但分别形成诊断及行动证据。
+function gmvFindings(c) {
+  const factors=c.available?salesBridge(c.a,c.b):[];
+  const delta=c.available?c.b.gmv-c.a.gmv:null;
+  const driver=[...factors].sort((a,b)=>a[1]-b[1]).find(x=>x[1]<0)||null;
+  const findings=c.facets.map(f=>{
+    if(!c.available)return `${f.label}：缺少${c.beforeLabel}基线，暂不判断变化。`;
+    if(!f.rows.length)return `${f.label}：两期均无支付订单，没有可比较分类。`;
+    const rows=f.rows.map(r=>({name:r.name,before:r.a.gmv,after:r.b.gmv,change:r.b.gmv-r.a.gmv}));
+    const lower=rows.filter(r=>r.change<0).sort((a,b)=>a.change-b.change)[0];
+    if(lower)return `${f.label}：「${lower.name}」下降金额最大，${money(lower.before)} → ${money(lower.after)}，减少 ${money(-lower.change)}。这是该维度内的金额变化，不代表已确认根因。`;
+    return `${f.label}：当前可见分类没有成交额下降，继续关注增长质量与样本变化。`;
+  });
+  const actionsByDriver={
+    '流量':'优先核查下降入口的曝光访问 PV、活动投放及导流记录；日期快捷预设内的未支付 PV 为按月拆估，需用日级日志复核。',
+    '转化':'优先对照 02 漏斗核查购买选择、提交订单与支付环节，再验证库存、运费、评价、车型适配和支付通道记录。',
+    '客单价':'优先核查成交 SKU、价格带、购买件数与优惠折扣结构；需用商品与促销明细验证，不能直接建议涨价。'
+  };
+  const summary=!c.available?`缺少${c.beforeLabel}比较样本，只保留本期 GMV ${money(c.b.gmv)}，暂不判断增减。`:
+    `本期支付 GMV ${money(c.b.gmv)}，${c.beforeLabel} ${money(c.a.gmv)}，${c.comparisonName}${delta>0?'增加':delta<0?'减少':'持平'} ${money(Math.abs(delta))}（${diagnosticPct(ratio(delta,c.a.gmv))}）。`+
+    (driver?`按流量 → 转化 → 客单价依次替换，最大负向因素为${driver[0]}，对应 ${money(driver[1])}。`:factors.length?'当前三个拆解因素均未拖累 GMV，继续核查增长质量。':'至少一期缺少访问或支付订单，不能完成三因素拆解。');
+  const recommendation=!c.available?'先补齐可比期间，或切换到有基线的环比/同比；可记录数据核验任务，不生成虚假的改善目标。':
+    driver?actionsByDriver[driver[0]]:'先核对数据完整性与比较期可比性，再检查退款、履约和商品结构；增长或持平不等于经营质量已达标。';
+  return {summary,findings,recommendation,factors,delta,driver:driver?.[0]||null};
+}
+function gmvHandoff(month) {
+  const c=refundComparisons(state.diagnosticBasis||'month').find(x=>x.m===month);
+  if(!c)return null;
+  const d=gmvFindings(c),scope=dimensions().map((v,i)=>v==null?'全部':[meta.scenes,meta.cars,meta.categories][i][v]).join(' / ');
+  const cash=value=>value==null?'—':money(value);
+  const snapshot=(metrics,available)=>available?{gmv:metrics.gmv,visits:metrics.visits,paid:metrics.paid,conversion:metrics.conversion,aov:metrics.aov}:null;
+  return {source:'05 · GMV 诊断',period:month,scope:[$('scene').value,$('car').value,$('cat').value],
+    evidence:[`GMV 观察月份 ${month}，${c.comparisonName}基准`,`${c.beforeLabel} ${c.previousFrom||'无数据'} 至 ${c.previousTo||'无数据'}；本期 ${c.from} 至 ${c.to}`,
+      '当前筛选（渠道 / 车型 / 品类）：'+scope,d.summary,
+      c.available?`曝光访问 PV ${fmt(c.a.visits)} → ${fmt(c.b.visits)}；支付订单 ${fmt(c.a.paid)} → ${fmt(c.b.paid)}；成单率 ${pct(c.a.conversion)} → ${pct(c.b.conversion)}；客单价 ${cash(c.a.aov)} → ${cash(c.b.aov)}`:'缺少基线，不填充为 0',
+      d.factors.length?'三因素 GMV 影响：'+d.factors.map(([name,value])=>name+' '+money(value)).join('；'):'三因素拆解不可用',
+      ...d.findings,'排查建议：'+d.recommendation,'边界：GMV 为支付金额，成功退款单列；统计分解与维度相关性不证明因果，影响金额不是可直接挽回的收益。'].join('；'),
+    gmvContext:{month,comparisonBasis:c.basis,displayMonths:[$('start').value,$('end').value],scopePeriod:state.campaign?[...state.campaign]:null,
+      beforePeriod:[c.previousFrom,c.previousTo],afterPeriod:[c.from,c.to],before:snapshot(c.a,c.available),after:snapshot(c.b,true),
+      change:d.delta,factors:d.factors.map(([name,amount])=>({name,amount})),facets:c.facets.map(f=>({key:f.key,label:f.label,rows:f.rows.map(r=>({name:r.name,before:c.available?r.a.gmv:null,after:r.b.gmv,change:c.available?r.b.gmv-r.a.gmv:null}))})),
+      conclusion:d.summary,recommendation:d.recommendation}};
+}
+function gmvConclusion(c) {
+  const d=gmvFindings(c);
+  return `<section class="gmv-conclusion" aria-label="自动 GMV 诊断结论"><h3>自动诊断与排查建议</h3><p><strong>${escapeHtml(d.summary)}</strong></p><ul>${d.findings.map(x=>`<li>${escapeHtml(x)}</li>`).join('')}</ul><p><strong>建议动作：</strong>${escapeHtml(d.recommendation)}</p><p class="growth-note">三个维度独立观察同一批支付订单，下降金额不能跨维度相加。GMV 按支付金额统计、退款单列；退款增加不会直接扣减本图 GMV。库存、活动、运费及支付故障等原因仍需补充业务日志验证。三因素为顺序替换分解，金额不代表行动后必然挽回的收益。</p></section><button type="button" class="btn" data-gmv-signal="${c.m}">带 GMV 证据记录行动 →</button>`;
+}
 function gmvDiagnosis(c,monthly,yearly) {
   const m=monthly.find(x=>x.m===c.m),y=yearly.find(x=>x.m===c.m);
   const mom=m.available?ratio(m.b.gmv-m.a.gmv,m.a.gmv):null;
@@ -350,13 +396,10 @@ function gmvDiagnosis(c,monthly,yearly) {
     yoy==null?`环比 ${diagnosticBadge(mom)}；上年同期 ${y.comparisonMonth} 不在案例范围内，无法核验同比。当前只能提供短期变化线索。`:
     `环比 ${diagnosticBadge(mom)}，同比 ${diagnosticBadge(yoy)}。结合当前比较基准拆解变化；增长也需同时核查退款与履约。`;
   const calendarHint={'06':'本月包含 618，需检查促销流量、折扣和售后观察期。','07':'上月包含 618，环比回落可能受活动高基数影响，需用同比和商品结构核查，不能直接判为正常。','11':'本月包含双 11，检查预热、正式活动和支付结构；两年的活动节奏未必完全一致。','12':'上月包含双 11，本月仍有双 12，不能只用单月环比推断经营能力。','01':'对比年末活动高基数时，需另行核查春节日期错位和活动收尾的影响。'}[c.m.slice(-2)]||'结合骑行淡旺季、活动节奏与当前商品结构复查，不将季节标签当作根因。';
-  const factor=salesBridge(c.a,c.b);
-  const driver=factor.length?[...factor].sort((a,b)=>a[1]-b[1])[0]:null;
-  const hint=!factor.length?'至少一期缺少访问或支付订单，不能完成驱动因素拆解。':driver&&driver[1]<0?`当前${c.comparisonName}下，最大负向因素为${driver[0]}，对应 ${money(driver[1])}。按渠道与品类核查变化，不能把统计分解当作因果证明。`:'当前比较下，流量、成单率和客单价均未拖累 GMV；仍需检查退款、履约及增长质量。';
   return panel('GMV 变化诊断 · '+c.m,`<div class="diagnostic-gmv"><p><strong>${interpretation}</strong></p><p>${calendarHint}</p><p class="growth-note">GMV = 曝光访问 PV × 商城整体成单率（支付订单 ÷ 曝光访问 PV）× 客单价（支付 GMV ÷ 支付订单）。这里的流量按 PV 计，不是去重 UV。</p><p class="growth-note">${c.beforeLabel} ${c.previousFrom||c.comparisonMonth+'（无数据）'} 至 ${c.previousTo||'—'}；本期 ${c.from} 至 ${c.to}。自然月/同日段不等于对齐春节或大促节奏。</p>`+
-    (c.available?`<p>本期 ${money(c.b.gmv)}，${c.beforeLabel} ${money(c.a.gmv)}，${c.comparisonName} ${diagnosticBadge(ratio(c.b.gmv-c.a.gmv,c.a.gmv))}。</p><p>${hint}</p>${waterfall(c.a,c.b,[c.beforeLabel,'本期'])}<div class="diagnostic-gmv-slices">${anomalySlices(c.before,c.after,'gmv',[c.beforeLabel,'本期'],true)}</div>`:
+    (c.available?`${waterfall(c.a,c.b,[c.beforeLabel,'本期'])}<div class="diagnostic-gmv-slices">${anomalySlices(c.before,c.after,'gmv',[c.beforeLabel,'本期'],true)}</div>`:
     `<p>缺少 ${c.comparisonMonth} 基线，暂不生成${c.comparisonName}分解；可切换环比查看短期变化。保留本期数据，不补造比较值。</p>`)+
-    '<p class="growth-note">核查路径：流量变化看入口与活动，转化变化查库存、运费、评价和支付路径，客单价变化查商品结构与折扣。月份属于淡旺季只是背景，不能单凭月份确认异常根因。</p></div>');
+    gmvConclusion(c)+'</div>');
 }
 const refundPp=n=>n!=null&&n!==0&&Math.abs(n)<.00005?(n>0?'上升':'下降')+'不足 0.01 个百分点':pp(n);
 const refundSigned=n=>n==null?'—':(n>0?'+':'')+n.toFixed(2);
@@ -401,7 +444,7 @@ function refundHandoff(month,facetKey,index) {
   const facet=c.facets.find(f=>f.key===facetKey),row=facet?.rows.find(r=>r.index===Number(index));
   const scope=dimensions().map((v,i)=>v==null?'全部':[meta.scenes,meta.cars,meta.categories][i][v]).join(' / ');
   const x=row||c;
-  return {source:'05 · 经营诊断',period:month,scope:[$('scene').value,$('car').value,$('cat').value],
+  return {source:'05 · 退款诊断',period:month,scope:[$('scene').value,$('car').value,$('cat').value],
     evidence:refundEvidence(c,row,row?facet:null)+'；当前筛选（渠道 / 车型 / 品类）：'+scope,
     refundContext:{month,comparisonBasis:c.basis,facet:facet?.key||null,category:row?.name||null,scopePeriod:state.campaign||null,
       beforePeriod:[c.previousFrom,c.previousTo],afterPeriod:[c.from,c.to],
@@ -422,7 +465,7 @@ function refundWorkspace(changes,embedded=false) {
     <details class="refund-formula"><summary>查看拆解公式与限制</summary><p>订单量影响 =（本期支付订单 − 基期支付订单）× 基期退款率。退款率影响 = 本期支付订单 ×（本期退款率 − 基期退款率）。先替换订单量，再替换退款率；未舍入结果相加严格还原退款订单变化。页面保留 2 位小数，分项显示之和最多产生 0.01 笔尾差；这是统计分解，不是逐单因果归属。一期支付订单为 0 时不拆解，不把缺失退款率当成 0。</p></details>
     <h3>退款风险维度下钻</h3><p class="growth-note">三个维度分别覆盖同一批订单，不互相相加。点分类名称可带该分类证据到行动记录。买家类型沿用样本内首购订单 / 其他订单，不等同于完整企业新老客身份。</p><p class="refund-mobile-hint">左右滑动表格，可查看退款订单、退款率及变化。</p>${cells}
     <section class="refund-conclusion" aria-label="自动退款诊断结论"><h3>自动诊断与排查建议</h3><p><strong>${escapeHtml(d.summary)}</strong></p><ul>${d.findings.map(x=>`<li>${escapeHtml(x)}</li>`).join('')}<li>${escapeHtml(d.buyerDiff)}</li></ul><p>${escapeHtml(d.priority)}</p><p class="growth-note">至少 30 笔仅是小样本提示门槛，不是显著性检验。先逐单查退款类型、原因，再查尺码/适配、发货时效、库存和活动折扣；当前字段不足以确认根因。订单月份越接近样本末尾，越要核查售后观察期是否一致。</p></section>
-    <button type="button" class="btn" data-signal="${c.m}">带证据记录行动 →</button></div>`);
+    <button type="button" class="btn" data-signal="${c.m}">带退款证据记录行动 →</button></div>`);
 }
 
 // 06：复用既有末次入口及逐触点线性算法，不对重复出现的入口去重。
